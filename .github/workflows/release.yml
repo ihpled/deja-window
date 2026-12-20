@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libglib2.0-bin zip
+
+      - name: Validate JavaScript syntax and GSettings schema
+        run: |
+          for file in src/extension.js src/prefs.js src/windowMenu.js; do
+            node --check "$file"
+          done
+          glib-compile-schemas --strict --dry-run src/schemas/
+
+      - name: Build installable extension package
+        run: ./scripts/install.sh --zip
+
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            temp/deja-window@mcast.gnomext.com.zip \
+            --draft \
+            --title "Deja Window ${GITHUB_REF_NAME}" \
+            --generate-notes
