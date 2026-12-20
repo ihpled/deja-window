@@ -41,6 +41,14 @@ function maximizeArgs(method) {
     return typeof method === 'function' && method.length > 0 ? [MAXIMIZE_BOTH] : [];
 }
 
+// Returns true only when the window is fully maximized (both axes).
+// Half-tiled windows only set maximized_vertically, so checking || would treat
+// them as maximized and drop their tiled size and position.
+function isFullyMaximized(window) {
+    if (typeof window.is_maximized === 'function') return window.is_maximized();
+    return Boolean(window.maximized_horizontally && window.maximized_vertically);
+}
+
 // Flat fields written directly onto savedStates[identity] before states were
 // partitioned per monitor layout. Kept for single-monitor fallback and cleaned
 // up once the single-monitor layout migrates.
@@ -248,6 +256,12 @@ export default class DejaWindowExtension extends Extension {
         // Initialize probes map
         this._probes = new Map();
 
+        // Defer restores that arrive while the Activities overview is visible
+        // (e.g. autostart apps at login) until the overview finishes hiding.
+        this._overviewHiddenId = Main.overview.connect('hidden', () => {
+            this._flushDeferredRestores();
+        });
+
         // "Deja Window" submenu injected into GNOME's window (title bar) menu
         this._windowMenu = new DejaWindowMenu(this);
         this._windowMenu.enable();
@@ -263,6 +277,11 @@ export default class DejaWindowExtension extends Extension {
         if (this._adoptIdleId) {
             GLib.source_remove(this._adoptIdleId);
             this._adoptIdleId = 0;
+        }
+
+        if (this._overviewHiddenId) {
+            Main.overview.disconnect(this._overviewHiddenId);
+            this._overviewHiddenId = 0;
         }
 
         if (this._windowMenu) {
@@ -372,6 +391,7 @@ export default class DejaWindowExtension extends Extension {
     // --- HELPER METHODS FOR API COMPATIBILITY ---
 
     _maximizeWindow(window) {
+        if (typeof window.can_maximize === 'function' && !window.can_maximize()) return;
         window.maximize(...maximizeArgs(window.maximize));
     }
 
@@ -768,7 +788,7 @@ export default class DejaWindowExtension extends Extension {
         if (!window || !identity || !window.get_workspace()) return false;
 
         const rect = window.get_frame_rect();
-        const isMaximized = window.maximized_horizontally || window.maximized_vertically;
+        const isMaximized = isFullyMaximized(window);
         const workspace = window.get_workspace();
         const workspaceIndex = workspace.index();
         const monitorIndex = window.get_monitor();
@@ -941,6 +961,7 @@ export default class DejaWindowExtension extends Extension {
             timeoutId: 0,               // Store timeout ID
             wsTimeoutId: 0,             // Store workspace timeout ID
             restoreIdleId: 0,           // Store the pending restore idle ID
+            pendingOverviewRestore: false,
             // Track if restore has been applied. Windows re-adopted after a session unlock start
             // out as already restored: they keep saving, but are never re-placed.
             isRestoreApplied: this._adoptWithoutRestore === true,
@@ -950,50 +971,9 @@ export default class DejaWindowExtension extends Extension {
 
         // --- RESTORE LOGIC ---
 
-        // Function to trigger restore. Safe to call multiple times (guarded by isRestoreApplied)
-        const triggerRestore = () => {
-            if (handle.isRestoreApplied) return;
-            const effective = this._getEffectiveConfig(window);
-            if (effective) {
-                this._applySavedState(window, effective.identity, effective.config);
-            }
-        };
-
-        // EVENT-DRIVEN READY CHECK
-        // Instead of timers, we use the Window Actor state.
-        const waitForActorMap = (actor) => {
-            if (actor.mapped) {
-                debug('[DejaWindow] Actor already mapped:', identity);
-                triggerRestore();
-            } else {
-                debug('[DejaWindow] Waiting for Actor map:', identity);
-
-                // Connect safely using connectObject
-                actor.connectObject('notify::mapped', () => {
-                    if (actor.mapped) {
-                        debug('[DejaWindow] Actor became mapped (One-shot):', identity);
-
-                        // Disconnect immediately to avoid repeated calls in Overview
-                        // This is safe to do here because at this stage
-                        // there are no other signals connected to this on that specific actor instance.
-                        actor.disconnectObject(this);
-
-                        // Clean up from our tracking array
-                        const idx = handle.actors.indexOf(actor);
-                        if (idx !== -1) handle.actors.splice(idx, 1);
-
-                        triggerRestore();
-                    }
-                }, this);
-
-                // Track this actor strictily
-                handle.actors.push(actor);
-            }
-        };
-
         const actor = window.get_compositor_private();
         if (actor) {
-            waitForActorMap(actor);
+            this._waitForActorMap(window, actor);
         } else {
             debug('[DejaWindow] Waiting for Compositor Private (Actor):', identity);
             // notify::compositor-private is a signal on the WINDOW
@@ -1001,7 +981,7 @@ export default class DejaWindowExtension extends Extension {
                 const newActor = window.get_compositor_private();
                 if (newActor) {
                     debug('[DejaWindow] Compositor Private (Actor) available:', identity);
-                    waitForActorMap(newActor);
+                    this._waitForActorMap(window, newActor);
                 }
             }, this);
         }
@@ -1050,7 +1030,7 @@ export default class DejaWindowExtension extends Extension {
                 // pre-debounce frame rect can never be paired with a new monitor.
                 debug('[DejaWindow] Window changed (debounced):', identity);
                 const rect = window.get_frame_rect();
-                const isMaximized = window.maximized_horizontally || window.maximized_vertically;
+                const isMaximized = isFullyMaximized(window);
                 const workspaceIndex = workspace.index();
                 const monitorIndex = window.get_monitor();
                 const workArea = workspace.get_work_area_for_monitor(monitorIndex);
@@ -1069,7 +1049,7 @@ export default class DejaWindowExtension extends Extension {
             // Last save before closing (skipped while bypassed or mid-hotplug)
             if (this._functionalityEnabled && handle.isRestoreApplied && !this._isInMonitorChangeGrace()) {
                 const rect = window.get_frame_rect();
-                const isMaximized = window.maximized_horizontally || window.maximized_vertically;
+                const isMaximized = isFullyMaximized(window);
 
                 // Get additional states
                 const workspace = window.get_workspace();
@@ -1101,6 +1081,69 @@ export default class DejaWindowExtension extends Extension {
         window.connectObject('notify::window-type', () => this._releaseIfIneligible(window), this);
     }
 
+    // Triggers initial restore for a tracked window if not yet applied.
+    _triggerRestore(window) {
+        const handle = this._handles.get(window);
+        if (!handle || handle.isRestoreApplied) return;
+        if (Main.overview.visible) {
+            handle.pendingOverviewRestore = true;
+            return;
+        }
+        const effective = this._getEffectiveConfig(window);
+        if (effective) {
+            this._applySavedState(window, effective.identity, effective.config);
+        }
+    }
+
+    // Waits for a window's compositor actor to become mapped before triggering
+    // initial restore. Safe to re-call if the actor transiently unmaps before
+    // the queued restore idle runs.
+    _waitForActorMap(window, actor) {
+        const handle = this._handles.get(window);
+        if (!handle || handle.isRestoreApplied) return;
+
+        if (Main.overview.visible) {
+            handle.pendingOverviewRestore = true;
+            return;
+        }
+
+        if (actor.mapped) {
+            this._triggerRestore(window);
+            return;
+        }
+
+        if (handle.actors.includes(actor)) return;
+
+        actor.connectObject('notify::mapped', () => {
+            if (!actor.mapped) return;
+
+            actor.disconnectObject(this);
+            const idx = handle.actors.indexOf(actor);
+            if (idx !== -1) handle.actors.splice(idx, 1);
+
+            this._triggerRestore(window);
+        }, this);
+
+        handle.actors.push(actor);
+    }
+
+    // Re-triggers restores that were deferred while the Activities overview was
+    // open (e.g. autostart applications opening at login).
+    _flushDeferredRestores() {
+        if (!this._functionalityEnabled) return;
+
+        for (const [window, handle] of this._handles) {
+            if (!handle.pendingOverviewRestore || handle.isRestoreApplied) continue;
+            handle.pendingOverviewRestore = false;
+
+            if (!window || !window.get_workspace()) continue;
+            const actor = window.get_compositor_private();
+            if (actor) {
+                this._waitForActorMap(window, actor);
+            }
+        }
+    }
+
     // Applies the saved size and/or position, or falls back to centering if position is invalid/not requested.
     // When isBulkRestore is true (on-demand Restore All), already-managed windows are re-applied without
     // resetting isRestoreApplied (so unmapped actors on inactive workspaces or minimized windows are still
@@ -1129,12 +1172,26 @@ export default class DejaWindowExtension extends Extension {
             // Final Safety Check: Avoid Override Redirect windows
             if (window.is_override_redirect()) return GLib.SOURCE_REMOVE;
 
+            // If the Activities overview opened before the idle ran, defer the
+            // initial restore until the overview finishes hiding.
+            if (!isBulkRestore && Main.overview.visible) {
+                handle.pendingOverviewRestore = true;
+                return GLib.SOURCE_REMOVE;
+            }
+
             // Double check actor mapping on initial open; on bulk restore, windows on
             // inactive workspaces or minimized have actor.mapped === false but are still
-            // live managed windows that should be restored.
+            // live managed windows that should be restored. If an opening actor
+            // transiently unmapped before this idle ran, re-arm the map listener
+            // instead of abandoning the window permanently.
             const actor = window.get_compositor_private();
-            if (!actor || (!isBulkRestore && !actor.mapped)) {
+            if (!actor) {
                 debug(`[DejaWindow] Window ${identity} actor not ready in idle, skipping...`);
+                return GLib.SOURCE_REMOVE;
+            }
+            if (!isBulkRestore && !actor.mapped) {
+                debug(`[DejaWindow] Window ${identity} actor transiently unmapped in idle, re-waiting...`);
+                this._waitForActorMap(window, actor);
                 return GLib.SOURCE_REMOVE;
             }
 
@@ -1218,13 +1275,6 @@ export default class DejaWindowExtension extends Extension {
             const workArea = workspace.get_work_area_for_monitor(monitorIndex);
             if (!workArea) return GLib.SOURCE_REMOVE;
 
-            // Default to centered position as fallback on initial open; on bulk restore,
-            // keep the current position when there is no saved position to apply.
-            if (!isBulkRestore) {
-                targetX = Math.round(workArea.x + (workArea.width - targetW) / 2);
-                targetY = Math.round(workArea.y + (workArea.height - targetH) / 2);
-            }
-
             // Restore position if requested and valid (work-area-relative for per-layout states,
             // absolute only for unambiguous single-monitor legacy states).
             let savedX;
@@ -1239,12 +1289,19 @@ export default class DejaWindowExtension extends Extension {
 
             const hasValidSavedPos = Boolean(config.restore_pos && savedX !== undefined && savedY !== undefined &&
                 this._isPointInWorkArea(savedX, savedY, workArea));
+            // Smart Centering only applies on initial open when Position restore is enabled
+            // and no saved position exists yet; rules with Position disabled (e.g. maximized-only)
+            // leave the window's placement up to Mutter and the application.
+            const wantsPosition = hasValidSavedPos || (!isBulkRestore && Boolean(config.restore_pos));
             if (hasValidSavedPos) {
                 targetX = savedX;
                 targetY = savedY;
+            } else if (wantsPosition) {
+                targetX = Math.round(workArea.x + (workArea.width - targetW) / 2);
+                targetY = Math.round(workArea.y + (workArea.height - targetH) / 2);
             }
 
-            if (config.avoid_overlap !== false && (!isBulkRestore || hasValidSavedPos)) {
+            if (config.avoid_overlap !== false && wantsPosition) {
                 // Avoid overlapping with existing windows of the same class
                 [targetX, targetY] = this._findFreePosition(workspace, window, identity, targetX, targetY);
 
@@ -1257,20 +1314,24 @@ export default class DejaWindowExtension extends Extension {
 
             debug(`[DejaWindow] Applying State for ${identity}: ${targetW}x${targetH} @ ${targetX},${targetY}`);
 
-            const isMaximized = window.maximized_horizontally || window.maximized_vertically;
-            const needsGeometryUpdate = !isBulkRestore || hasValidSavedPos || hasSavedSize ||
-                (isMaximized && config.restore_maximized && !state.maximized);
+            const isAnyMaximized = Boolean(window.maximized_horizontally || window.maximized_vertically);
+            const isMaximized = isFullyMaximized(window);
+            const needsGeometryUpdate = wantsPosition || hasSavedSize;
 
             // If the window is already maximized and we are NOT configured to restore maximized state,
             // we should not interfere (do not unmaximize, do not apply geometry).
-            // If we ARE configured to restore maximized state, we proceed to unmaximize and apply geometry
-            // so that the "underlying" normal state is correct.
-            if (needsGeometryUpdate && (!isMaximized || config.restore_maximized)) {
-                if (isMaximized) {
+            // If we ARE configured to restore maximized state and have geometry to apply, unmaximize
+            // first so the underlying normal geometry is applied cleanly before re-maximizing.
+            // If neither position nor size is restored (e.g. maximized-only rules), skip
+            // move_resize_frame() and only toggle the maximized state when it differs.
+            if (needsGeometryUpdate && (!isAnyMaximized || config.restore_maximized)) {
+                if (isAnyMaximized) {
                     this._unmaximizeWindow(window);
                 }
                 // Apply geometry
                 window.move_resize_frame(true, targetX, targetY, targetW, targetH);
+            } else if (!needsGeometryUpdate && config.restore_maximized && state.maximized === false && isMaximized) {
+                this._unmaximizeWindow(window);
             }
 
             // Restore Workspace
@@ -1321,7 +1382,7 @@ export default class DejaWindowExtension extends Extension {
             }
 
             // Apply Maximized State
-            if (config.restore_maximized && state.maximized) {
+            if (config.restore_maximized && state.maximized === true && !isFullyMaximized(window)) {
                 this._maximizeWindow(window);
             }
 
