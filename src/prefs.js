@@ -551,7 +551,8 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 margin_start: 12, margin_end: 12, margin_bottom: 12
             });
             items.forEach(item => {
-                const row = new Adw.ActionRow({ title: item, activatable: true, use_markup: false });
+                const row = new Adw.ActionRow({ activatable: true, use_markup: false });
+                row.set_title(item);
                 row.connect('activated', () => {
                     targetEntry.set_text(item);
                     dialog.close();
@@ -959,7 +960,9 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
 
         const showToast = (text) => {
             if (typeof window.add_toast === 'function') {
-                window.add_toast(new Adw.Toast({ title: text, timeout: 3, use_markup: false }));
+                const toast = new Adw.Toast({ timeout: 3, use_markup: false });
+                toast.set_title(text);
+                window.add_toast(toast);
             } else {
                 console.log(`[DejaWindow] ${text}`);
             }
@@ -1133,10 +1136,10 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 // the detail toggles below (never the delete button) are
                 // greyed out while disabled.
                 const row = new Adw.ExpanderRow({
-                    title: title,
                     expanded: isExpanded,
                     use_markup: false
                 });
+                row.set_title(title);
                 // Identifies this row for the window menu's "Customize" action
                 // (see applyHighlightTarget below), independent of the display title.
                 row._dejaMatchWmClass = config.wm_class;
@@ -1160,9 +1163,9 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 // while the rule is switched off.
                 const matchRow = new Adw.ActionRow({
                     title: _('Matching'),
-                    subtitle: matchSummary(config),
                     use_markup: false
                 });
+                matchRow.set_subtitle(matchSummary(config));
                 const editMatchButton = new Gtk.Button({
                     icon_name: 'document-edit-symbolic',
                     valign: Gtk.Align.CENTER,
@@ -1481,7 +1484,8 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 title += (rule.match_mode === 'title') ? ` (${_('Title')})` : ` (${_('Class')})`;
                 if (rule.is_regex) title += ` [${_('Regex')}]`;
 
-                const excludedRow = new Adw.ActionRow({ title: title, use_markup: false });
+                const excludedRow = new Adw.ActionRow({ use_markup: false });
+                excludedRow.set_title(title);
                 const removeBtn = new Gtk.Button({
                     icon_name: 'user-trash-symbolic',
                     css_classes: ['destructive-action'],
