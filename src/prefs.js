@@ -160,8 +160,8 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         statusGroup.add(statusRow);
 
         const indicatorGroup = new Adw.PreferencesGroup({
-            title: _('Top Bar'),
-            description: _('Quickly access Deja Window settings or enable/disable the extension from the top bar.')
+            title: GLib.markup_escape_text(_('Top Bar & Quick Settings'), -1),
+            description: _('Choose where to show quick access to Deja Window settings, Restore All Windows, and the Active toggle.')
         });
         settingsPage.add(indicatorGroup);
 
@@ -172,6 +172,15 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         settings.bind('show-indicator', indicatorSwitch, 'active', Gio.SettingsBindFlags.DEFAULT);
         indicatorRow.add_suffix(indicatorSwitch);
         indicatorGroup.add(indicatorRow);
+
+        const quickSettingsRow = new Adw.ActionRow({
+            title: _('Show in Quick Settings'),
+            subtitle: _('Add a toggle and menu to the system Quick Settings panel')
+        });
+        const quickSettingsSwitch = new Gtk.Switch({ valign: Gtk.Align.CENTER });
+        settings.bind('show-quick-settings', quickSettingsSwitch, 'active', Gio.SettingsBindFlags.DEFAULT);
+        quickSettingsRow.add_suffix(quickSettingsSwitch);
+        indicatorGroup.add(quickSettingsRow);
 
         const windowMenuGroup = new Adw.PreferencesGroup({
             title: _('Window Menu'),

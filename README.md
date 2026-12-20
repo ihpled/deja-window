@@ -90,7 +90,8 @@ Rules applied automatically to every *normal* window that doesn't already match 
 * **Restore All Windows Now**: Re-applies the saved layout of every open managed window that has a saved state for the current monitor layout (windows without a saved state are left untouched, and automatic workspace switching is suppressed). The same action is in the top bar icon menu.
 * **Keyboard Shortcut**: Optional keyboard shortcut for the same action (disabled by default). Click the row to capture a key combination using Ctrl, Alt, or Super.
 * **Enabled**: The master switch for Deja Window. When off, the extension stays installed and active but all window tracking, restoring and saving is bypassed.
-* **Show Icon in Top Bar**: Adds an indicator to the top bar with quick access to Preferences and to the Enabled switch above.
+* **Show Icon in Top Bar**: Adds an indicator to the top bar with quick access to Preferences, Restore All Windows, and the Active switch.
+* **Show in Quick Settings**: Adds a Deja Window toggle and menu to the GNOME Quick Settings panel (disabled by default; can be used instead of or alongside the top bar icon).
 * **Show “Deja Window” in Window Menu**: Toggles the "Deja Window" submenu in GNOME's window title-bar menu (enabled by default).
 
 ## **🖱️ Window Menu Rule Editor**

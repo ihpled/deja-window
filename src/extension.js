@@ -7,6 +7,7 @@ import { Extension, gettext as _ } from 'resource:///org/gnome/shell/extensions/
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import * as QuickSettings from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import { DejaWindowMenu } from './windowMenu.js';
 
 const DEBUG = false;
@@ -224,6 +225,13 @@ export default class DejaWindowExtension extends Extension {
         }, this);
         this._updateIndicator();
 
+        // GNOME Quick Settings toggle, shown/hidden per the show-quick-settings preference
+        this._quickSettingsIndicator = null;
+        this._settings.connectObject('changed::show-quick-settings', () => {
+            this._updateQuickSettings();
+        }, this);
+        this._updateQuickSettings();
+
         // Subscribe to the global 'window-created' event to detect new windows using connectObject
         global.display.connectObject('window-created', (display, window) => {
             this._onWindowCreated(window);
@@ -310,6 +318,7 @@ export default class DejaWindowExtension extends Extension {
         this._monitorsChangedUntil = 0;
 
         this._destroyIndicator();
+        this._destroyQuickSettings();
 
         // Clean up all managed windows
         for (const window of this._handles.keys()) {
@@ -402,6 +411,68 @@ export default class DejaWindowExtension extends Extension {
         if (this._indicator) {
             this._indicator.destroy();
             this._indicator = null;
+        }
+    }
+
+    // --- QUICK SETTINGS TOGGLE ---
+
+    _updateQuickSettings() {
+        const show = this._settings.get_boolean('show-quick-settings');
+        if (show) {
+            this._createQuickSettings();
+        } else {
+            this._destroyQuickSettings();
+        }
+    }
+
+    _createQuickSettings() {
+        if (this._quickSettingsIndicator) return;
+
+        const quickSettings = Main.panel.statusArea.quickSettings;
+        if (!quickSettings) return;
+
+        const iconPath = GLib.build_filenamev([this.path, 'icons', 'deja-window-symbolic.png']);
+        const gicon = Gio.icon_new_for_string(iconPath);
+
+        const toggle = new QuickSettings.QuickMenuToggle({
+            title: this.metadata.name,
+            gicon,
+            toggleMode: true,
+        });
+        this._settings.bind('functionality-enabled', toggle, 'checked', Gio.SettingsBindFlags.DEFAULT);
+
+        toggle.menu.setHeader(gicon, this.metadata.name);
+
+        const restoreAllItem = new PopupMenu.PopupMenuItem(_('Restore All Windows Now'));
+        restoreAllItem.setSensitive(this._functionalityEnabled);
+        restoreAllItem.connect('activate', () => {
+            Main.panel.closeQuickSettings();
+            this.restoreAllWindows();
+        });
+        toggle.menu.addMenuItem(restoreAllItem);
+
+        const settingsItem = new PopupMenu.PopupMenuItem(_('Deja Window Settings'));
+        settingsItem.connect('activate', () => {
+            Main.panel.closeQuickSettings();
+            this.openPreferences();
+        });
+        toggle.menu.addMenuItem(settingsItem);
+
+        this._settings.connectObject('changed::functionality-enabled', () => {
+            restoreAllItem.setSensitive(this._settings.get_boolean('functionality-enabled'));
+        }, toggle);
+
+        const indicator = new QuickSettings.SystemIndicator();
+        indicator.quickSettingsItems.push(toggle);
+        quickSettings.addExternalIndicator(indicator);
+        this._quickSettingsIndicator = indicator;
+    }
+
+    _destroyQuickSettings() {
+        if (this._quickSettingsIndicator) {
+            this._quickSettingsIndicator.quickSettingsItems.forEach(item => item.destroy());
+            this._quickSettingsIndicator.destroy();
+            this._quickSettingsIndicator = null;
         }
     }
 
