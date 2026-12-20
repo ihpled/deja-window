@@ -40,6 +40,88 @@ function maximizeArgs(method) {
     return typeof method === 'function' && method.length > 0 ? [MAXIMIZE_BOTH] : [];
 }
 
+// Flat fields written directly onto savedStates[identity] before states were
+// partitioned per monitor layout. Kept for single-monitor fallback and cleaned
+// up once the single-monitor layout migrates.
+const LEGACY_STATE_KEYS = [
+    'x', 'y', 'width', 'height', 'monitor',
+    'maximized', 'workspace', 'minimized', 'above', 'sticky',
+];
+
+// Brief window (microseconds) after a monitor plug/unplug during which Mutter's
+// automatic window relocations/coordinate shifts must not overwrite saved states.
+const MONITOR_CHANGE_GRACE_US = 1500 * 1000;
+
+const PLACEHOLDER_SERIALS = new Set(['', '0', '0x00000000', 'unknown', 'none', 'n/a']);
+
+function isRealSerial(serial) {
+    if (!serial) return false;
+    const normalized = serial.trim().toLowerCase();
+    return !PLACEHOLDER_SERIALS.has(normalized) && !/^0x0+$/.test(normalized) && !/^0+$/.test(normalized);
+}
+
+// Builds a stable identifier for a physical monitor. When a real EDID serial is
+// present alongside vendor/product, prefer that over the connector name so
+// replugging into another port (e.g. USB-C/MST docks where DP-3/DP-4 renumber)
+// resolves to the same monitor. Built-in panels and displays without a real
+// serial fall back to connector + EDID model.
+function buildPhysicalMonitorId(connector, vendor, product, serial, forceConnector = false) {
+    const conn = (connector || '').trim();
+    const vend = (vendor || '').trim();
+    const prod = (product || '').trim();
+    const ser = (serial || '').trim();
+
+    if (!forceConnector && vend && prod && isRealSerial(ser)) {
+        return `${vend}|${prod}|${ser}`;
+    }
+
+    const parts = [conn, vend, prod].filter(Boolean);
+    return parts.length > 0 ? parts.join('|') : 'unknown';
+}
+
+// Maps Mutter's volatile logical monitor indices to stable hardware IDs and
+// computes an order-independent key for the whole active monitor set.
+function buildMonitorInfo(entries) {
+    if (!entries || entries.length === 0) return null;
+
+    const initialIds = new Map();
+    const idCounts = new Map();
+    for (const entry of entries) {
+        for (const pm of entry.monitors) {
+            const id = buildPhysicalMonitorId(pm.connector, pm.vendor, pm.product, pm.serial, false);
+            initialIds.set(pm, id);
+            idCounts.set(id, (idCounts.get(id) || 0) + 1);
+        }
+    }
+
+    // Disambiguate any two connected monitors that report the exact same EDID
+    // serial by including their connector name.
+    const indexToId = new Map();
+    const idToIndex = new Map();
+    for (const entry of entries) {
+        const physIds = entry.monitors.map(pm => {
+            const id = initialIds.get(pm);
+            return idCounts.get(id) > 1
+                ? buildPhysicalMonitorId(pm.connector, pm.vendor, pm.product, pm.serial, true)
+                : id;
+        });
+        physIds.sort();
+        const logicalId = physIds.join('+');
+        indexToId.set(entry.index, logicalId);
+        idToIndex.set(logicalId, entry.index);
+    }
+
+    if (indexToId.size === 0) return null;
+
+    const layoutKey = [...indexToId.values()].sort().join('||');
+    return {
+        layoutKey,
+        indexToId,
+        idToIndex,
+        nMonitors: indexToId.size,
+    };
+}
+
 /**
  * DejaWindowExtension Class
  * The main class for the "Deja Window" extension.
@@ -63,6 +145,17 @@ export default class DejaWindowExtension extends Extension {
 
         // Map<Window, { timeoutId: number, wsTimeoutId: number, isRestoreApplied: boolean, actors: Meta.WindowActor[] }>
         this._handles = new Map();
+
+        // Monitor topology tracking: maps Mutter's volatile logical monitor indices
+        // to stable physical monitor IDs and keys saved states per monitor setup.
+        this._monitorInfo = null;
+        this._monitorCancellable = null;
+        this._monitorsChangedUntil = 0;
+        this._refreshMonitorInfo();
+        Main.layoutManager.connectObject('monitors-changed', () => {
+            this._monitorsChangedUntil = GLib.get_monotonic_time() + MONITOR_CHANGE_GRACE_US;
+            this._refreshMonitorInfo();
+        }, this);
 
         // Cache for configurations to avoid parsing JSON on every window creation
         this._configs = [];
@@ -170,6 +263,14 @@ export default class DejaWindowExtension extends Extension {
             this._settings.disconnectObject(this);
         }
         global.display.disconnectObject(this);
+        Main.layoutManager.disconnectObject(this);
+
+        if (this._monitorCancellable) {
+            this._monitorCancellable.cancel();
+            this._monitorCancellable = null;
+        }
+        this._monitorInfo = null;
+        this._monitorsChangedUntil = 0;
 
         this._destroyIndicator();
 
@@ -253,6 +354,157 @@ export default class DejaWindowExtension extends Extension {
 
     _unmaximizeWindow(window) {
         window.unmaximize(...maximizeArgs(window.unmaximize));
+    }
+
+    // --- MONITOR TOPOLOGY & PER-LAYOUT STATE HELPERS ---
+
+    _isInMonitorChangeGrace() {
+        return this._monitorsChangedUntil > 0 && GLib.get_monotonic_time() < this._monitorsChangedUntil;
+    }
+
+    _queryLogicalMonitorsSync(monitorManager) {
+        const logicalMonitors = monitorManager.get_logical_monitors();
+        const entries = [];
+        for (const lm of logicalMonitors) {
+            const index = lm.get_number();
+            const physMonitors = lm.get_monitors().map(m => ({
+                connector: m.get_connector?.() || '',
+                vendor: m.get_vendor?.() || '',
+                product: m.get_product?.() || '',
+                serial: m.get_serial?.() || '',
+            }));
+            if (index >= 0 && physMonitors.length > 0) {
+                entries.push({ index, monitors: physMonitors });
+            }
+        }
+        return buildMonitorInfo(entries);
+    }
+
+    // Async D-Bus fallback for GNOME 46–48 where Meta.MonitorManager.get_logical_monitors()
+    // is not introspectable. Never call DisplayConfig synchronously from inside gnome-shell:
+    // gnome-shell owns that bus name, so a sync call deadlocks the compositor.
+    _queryDisplayConfigAsync(monitorManager) {
+        if (this._monitorCancellable) {
+            this._monitorCancellable.cancel();
+        }
+        const cancellable = new Gio.Cancellable();
+        this._monitorCancellable = cancellable;
+
+        Gio.DBus.session.call(
+            'org.gnome.Mutter.DisplayConfig',
+            '/org/gnome/Mutter/DisplayConfig',
+            'org.gnome.Mutter.DisplayConfig',
+            'GetCurrentState',
+            null,
+            null,
+            Gio.DBusCallFlags.NONE,
+            -1,
+            cancellable,
+            (conn, res) => {
+                if (this._monitorCancellable !== cancellable) return;
+                this._monitorCancellable = null;
+
+                try {
+                    const reply = conn.call_finish(res);
+                    const [_serial, _monitors, logicalMonitors] = reply.deepUnpack();
+                    const entries = [];
+                    const nMonitors = global.display.get_n_monitors();
+
+                    for (const [x, y, _scale, _transform, _primary, monitors] of logicalMonitors) {
+                        if (!monitors || monitors.length === 0) continue;
+                        const physMonitors = monitors.map(([connector, vendor, product, serial]) => ({
+                            connector: connector || '',
+                            vendor: vendor || '',
+                            product: product || '',
+                            serial: serial || '',
+                        }));
+
+                        let index = -1;
+                        for (const pm of physMonitors) {
+                            if (pm.connector && typeof monitorManager?.get_monitor_for_connector === 'function') {
+                                const found = monitorManager.get_monitor_for_connector(pm.connector);
+                                if (found >= 0) {
+                                    index = found;
+                                    break;
+                                }
+                            }
+                        }
+                        if (index < 0) {
+                            for (let i = 0; i < nMonitors; i++) {
+                                const geom = global.display.get_monitor_geometry(i);
+                                if (geom && geom.x === x && geom.y === y) {
+                                    index = i;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (index >= 0) {
+                            entries.push({ index, monitors: physMonitors });
+                        }
+                    }
+
+                    this._monitorInfo = buildMonitorInfo(entries);
+                } catch (e) {
+                    if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
+                        console.error('[DejaWindow] Failed to query DisplayConfig:', e);
+                    }
+                }
+            }
+        );
+    }
+
+    _refreshMonitorInfo() {
+        const monitorManager = global.backend?.get_monitor_manager?.();
+        if (typeof monitorManager?.get_logical_monitors === 'function') {
+            this._monitorInfo = this._queryLogicalMonitorsSync(monitorManager);
+            return;
+        }
+        // Invalidate the cached layout until the fresh async query completes.
+        this._monitorInfo = null;
+        this._queryDisplayConfigAsync(monitorManager);
+    }
+
+    _getMonitorInfo() {
+        const monitorManager = global.backend?.get_monitor_manager?.();
+        if (typeof monitorManager?.get_logical_monitors === 'function') {
+            this._monitorInfo = this._queryLogicalMonitorsSync(monitorManager);
+            return this._monitorInfo;
+        }
+
+        if (this._monitorInfo && this._monitorInfo.nMonitors === global.display.get_n_monitors()) {
+            return this._monitorInfo;
+        }
+        return null;
+    }
+
+    // Resolves which saved state applies for the current monitor configuration.
+    // Returns { state, isLegacy, allowLegacyPosition } or null when this app has
+    // never been saved in the current monitor configuration.
+    _resolveStateForLayout(entry, monitorInfo) {
+        if (!entry) return null;
+
+        if (monitorInfo && entry.layouts && entry.layouts[monitorInfo.layoutKey]) {
+            return {
+                state: entry.layouts[monitorInfo.layoutKey],
+                isLegacy: false,
+                allowLegacyPosition: false,
+            };
+        }
+
+        const hasLegacyFields = LEGACY_STATE_KEYS.some(key => entry[key] !== undefined);
+        if (!hasLegacyFields) return null;
+
+        // Legacy flat entries predate per-layout profiles and stored raw Mutter
+        // monitor indices (usually 0 from single-monitor sessions). On a single
+        // monitor that is unambiguous; with 2+ monitors attached, index 0 may now
+        // belong to a secondary screen, so ignore legacy monitor/x/y and let Mutter
+        // pick the monitor while still carrying over non-positional state.
+        return {
+            state: entry,
+            isLegacy: true,
+            allowLegacyPosition: global.display.get_n_monitors() === 1,
+        };
     }
 
     // Helper to update configs from settings
@@ -446,12 +698,14 @@ export default class DejaWindowExtension extends Extension {
 
         const rect = window.get_frame_rect();
         const isMaximized = window.maximized_horizontally || window.maximized_vertically;
-        const workspaceIndex = window.get_workspace().index();
+        const workspace = window.get_workspace();
+        const workspaceIndex = workspace.index();
+        const monitorIndex = window.get_monitor();
+        const workArea = workspace.get_work_area_for_monitor(monitorIndex);
 
-        this._performSave(identity, window.get_monitor(), rect.x, rect.y, rect.width, rect.height,
-            CAPTURE_ALL_FLAGS, isMaximized, workspaceIndex, window.minimized, window.above, window.on_all_workspaces);
-
-        return true;
+        return this._performSave(identity, monitorIndex, rect.x, rect.y, rect.width, rect.height,
+            CAPTURE_ALL_FLAGS, isMaximized, workspaceIndex, window.minimized, window.above, window.on_all_workspaces,
+            workArea);
     }
 
     // Helper to record a new WM_CLASS in the known-wm-classes setting
@@ -692,7 +946,10 @@ export default class DejaWindowExtension extends Extension {
             // Avoid overwriting saved state with partial coordinates during opening.
             if (!handle.isRestoreApplied) return;
 
-            const rect = window.get_frame_rect();
+            // Ignore Mutter's automatic coordinate shifts / relocations right after a
+            // monitor plug/unplug so they don't clobber the saved layout.
+            if (this._isInMonitorChangeGrace()) return;
+
             if (handle.timeoutId) {
                 GLib.source_remove(handle.timeoutId);
                 handle.timeoutId = 0;
@@ -704,18 +961,33 @@ export default class DejaWindowExtension extends Extension {
 
             // Schedule a timeout to save the window's state
             handle.timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
-                debug('[DejaWindow] Window changed (debounced):', identity);
-                const isMaximized = window.maximized_horizontally || window.maximized_vertically;
-
-                // Get additional states
-                const workspace = window.get_workspace();
-                const workspaceIndex = workspace ? workspace.index() : -1;
-                const monitorIndex = window.get_monitor();
-
-                this._performSave(effective.identity, monitorIndex, rect.x, rect.y, rect.width, rect.height,
-                    effective.config, isMaximized, workspaceIndex, window.minimized, window.above, window.on_all_workspaces);
-
                 handle.timeoutId = 0;
+
+                if (!this._functionalityEnabled || this._isInMonitorChangeGrace()) {
+                    return GLib.SOURCE_REMOVE;
+                }
+
+                const workspace = window.get_workspace();
+                if (!workspace) return GLib.SOURCE_REMOVE;
+
+                const currentEffective = this._getEffectiveConfig(window);
+                if (!currentEffective || currentEffective.config.locked === true) {
+                    return GLib.SOURCE_REMOVE;
+                }
+
+                // Read geometry, monitor, workspace and flags together so a stale
+                // pre-debounce frame rect can never be paired with a new monitor.
+                debug('[DejaWindow] Window changed (debounced):', identity);
+                const rect = window.get_frame_rect();
+                const isMaximized = window.maximized_horizontally || window.maximized_vertically;
+                const workspaceIndex = workspace.index();
+                const monitorIndex = window.get_monitor();
+                const workArea = workspace.get_work_area_for_monitor(monitorIndex);
+
+                this._performSave(currentEffective.identity, monitorIndex, rect.x, rect.y, rect.width, rect.height,
+                    currentEffective.config, isMaximized, workspaceIndex, window.minimized, window.above, window.on_all_workspaces,
+                    workArea);
+
                 return GLib.SOURCE_REMOVE;
             });
         };
@@ -723,8 +995,8 @@ export default class DejaWindowExtension extends Extension {
         // Helper to handle window unmanaging. Saves the window's state.
         const handleWindowUnmanaging = () => {
             debug('[DejaWindow] Window unmanaged:', identity);
-            // Last save before closing (skipped while bypassed)
-            if (this._functionalityEnabled && handle.isRestoreApplied) {
+            // Last save before closing (skipped while bypassed or mid-hotplug)
+            if (this._functionalityEnabled && handle.isRestoreApplied && !this._isInMonitorChangeGrace()) {
                 const rect = window.get_frame_rect();
                 const isMaximized = window.maximized_horizontally || window.maximized_vertically;
 
@@ -732,12 +1004,16 @@ export default class DejaWindowExtension extends Extension {
                 const workspace = window.get_workspace();
                 const workspaceIndex = workspace ? workspace.index() : -1;
                 const monitorIndex = window.get_monitor();
+                const workArea = workspace
+                    ? workspace.get_work_area_for_monitor(monitorIndex)
+                    : (monitorIndex >= 0 ? Main.layoutManager.getWorkAreaForMonitor(monitorIndex) : null);
 
                 const effective = this._getEffectiveConfig(window);
 
                 if (effective && effective.config.locked !== true) {
                     this._performSave(effective.identity, monitorIndex, rect.x, rect.y, rect.width, rect.height,
-                        effective.config, isMaximized, workspaceIndex, window.minimized, window.above, window.on_all_workspaces);
+                        effective.config, isMaximized, workspaceIndex, window.minimized, window.above, window.on_all_workspaces,
+                        workArea);
                 }
             }
             this._cleanupWindow(window);
@@ -805,11 +1081,13 @@ export default class DejaWindowExtension extends Extension {
                 console.error('[DejaWindow] Error reading window-app-states:', e);
             }
 
-            // Get saved state for this window
-            const state = savedStates[identity] || {};
-            debug('[DejaWindow] Restoring state for:', identity, state);
-            // Safety checks for X11
-            if (!state) return GLib.SOURCE_REMOVE;
+            // Get saved state for this window in the current monitor configuration
+            const monitorInfo = this._getMonitorInfo();
+            const resolved = this._resolveStateForLayout(savedStates[identity], monitorInfo);
+            const state = resolved ? resolved.state : {};
+            const isLegacy = resolved ? resolved.isLegacy : false;
+            const allowLegacyPosition = resolved ? resolved.allowLegacyPosition : false;
+            debug('[DejaWindow] Restoring state for:', identity, monitorInfo?.layoutKey, state);
 
             const rect = window.get_frame_rect();
 
@@ -823,21 +1101,28 @@ export default class DejaWindowExtension extends Extension {
                 targetH = state.height;
             }
 
-            // Before we can determine the work area, we need to make sure the window is located on the correct monitor.
-            // So, if we are restoring position, then check and move to the saved monitor.
-            // With nothing saved yet, leave the window on the monitor Mutter picked (the one with the
-            // pointer/focus): index 0 is not the primary monitor, just the first logical monitor in
-            // Mutter's ordering, so defaulting to it sends every new app to that screen. States
-            // written before the monitor was always saved omitted it when it was 0, so a saved
-            // position without a monitor still means monitor 0.
-            const targetMonitor = state.monitor ?? (state.x !== undefined ? 0 : undefined);
+            // Before we can determine the work area, make sure the window is on the saved monitor.
+            // Monitor indices in Mutter are positional (not primary-first and not stable across
+            // monitor layouts), so per-layout states reference physical monitor IDs resolved back
+            // to live indices. With no state saved for the current layout (or an ambiguous legacy
+            // state in a multi-monitor setup), leave the window on the monitor Mutter picked.
+            let targetMonitor;
+            if (config.restore_pos) {
+                if (!isLegacy) {
+                    if (state.monitorId && monitorInfo) {
+                        targetMonitor = monitorInfo.idToIndex.get(state.monitorId);
+                    }
+                } else if (allowLegacyPosition) {
+                    targetMonitor = state.monitor ?? (state.x !== undefined ? 0 : undefined);
+                }
+            }
             // The saved monitor index may no longer exist (monitor unplugged, layout changed since last save).
             // Passing an out-of-range index to move_to_monitor() hits a fatal assertion in Mutter and crashes
             // the whole gnome-shell process, so it must be validated against the currently connected monitors.
-            if (config.restore_pos && targetMonitor !== undefined && targetMonitor !== window.get_monitor() &&
+            if (targetMonitor !== undefined && targetMonitor !== window.get_monitor() &&
                 targetMonitor >= 0 && targetMonitor < global.display.get_n_monitors()) {
-              // Restore (move) the window to the saved monitor
-              window.move_to_monitor(targetMonitor);
+                // Restore (move) the window to the saved monitor
+                window.move_to_monitor(targetMonitor);
             }
 
             // Retrieve target position
@@ -851,13 +1136,25 @@ export default class DejaWindowExtension extends Extension {
             if (!workArea) return GLib.SOURCE_REMOVE;
 
             // Default to centered position as fallback
-            targetX = workArea.x + (workArea.width - targetW) / 2;
-            targetY = workArea.y + (workArea.height - targetH) / 2;
+            targetX = Math.round(workArea.x + (workArea.width - targetW) / 2);
+            targetY = Math.round(workArea.y + (workArea.height - targetH) / 2);
 
-            // Restore position if requested and valid
-            if (config.restore_pos && state.x !== undefined && state.y !== undefined && this._isPointInWorkArea(state.x, state.y, workArea)) {
-                targetX = state.x;
-                targetY = state.y;
+            // Restore position if requested and valid (work-area-relative for per-layout states,
+            // absolute only for unambiguous single-monitor legacy states).
+            let savedX;
+            let savedY;
+            if (!isLegacy && state.rx !== undefined && state.ry !== undefined) {
+                savedX = workArea.x + state.rx;
+                savedY = workArea.y + state.ry;
+            } else if (isLegacy && allowLegacyPosition && state.x !== undefined && state.y !== undefined) {
+                savedX = state.x;
+                savedY = state.y;
+            }
+
+            if (config.restore_pos && savedX !== undefined && savedY !== undefined &&
+                this._isPointInWorkArea(savedX, savedY, workArea)) {
+                targetX = savedX;
+                targetY = savedY;
             }
 
             if (config.avoid_overlap !== false) {
@@ -942,11 +1239,21 @@ export default class DejaWindowExtension extends Extension {
         });
     }
 
-    // Saves the current window geometry to GSettings for persistence across sessions.
-    _performSave(identity, monitorIndex, x, y, w, h, config, isMaximized, workspaceIndex, minimized, above, sticky) {
-        if (!this._settings) return;
+    // Saves the current window geometry to GSettings for persistence across sessions,
+    // partitioned by active monitor layout and storing work-area-relative coordinates
+    // against a stable physical monitor ID.
+    _performSave(identity, monitorIndex, x, y, w, h, config, isMaximized, workspaceIndex, minimized, above, sticky, workArea = null) {
+        if (!this._settings) return false;
 
-        debug(`[DejaWindow] Saving State for ${identity}: ${w}x${h} @ ${x},${y}`);
+        const monitorInfo = this._getMonitorInfo();
+        if (!monitorInfo) return false;
+
+        const monitorId = monitorInfo.indexToId.get(monitorIndex);
+        const area = workArea || (monitorIndex >= 0 ? Main.layoutManager.getWorkAreaForMonitor(monitorIndex) : null);
+        const rx = area ? Math.round(x - area.x) : undefined;
+        const ry = area ? Math.round(y - area.y) : undefined;
+
+        debug(`[DejaWindow] Saving State for ${identity} [${monitorInfo.layoutKey}]: ${w}x${h} @ rel(${rx},${ry}) on ${monitorId}`);
 
         let savedStates = {};
         try {
@@ -956,72 +1263,96 @@ export default class DejaWindowExtension extends Extension {
             savedStates = {};
         }
 
-        // Initialize state for this window if it doesn't exist
-        if (!savedStates[identity]) {
+        // Initialize per-app container and current monitor layout slot
+        if (!savedStates[identity] || typeof savedStates[identity] !== 'object') {
             savedStates[identity] = {};
         }
+        if (!savedStates[identity].layouts || typeof savedStates[identity].layouts !== 'object') {
+            savedStates[identity].layouts = {};
+        }
+        const existingLayoutState = savedStates[identity].layouts[monitorInfo.layoutKey];
+        const layoutState = existingLayoutState ? { ...existingLayoutState } : {};
 
         let changed = false;
 
         // Save Workspace
-        if (config.restore_workspace && workspaceIndex !== -1 && savedStates[identity].workspace !== workspaceIndex) {
-            savedStates[identity].workspace = workspaceIndex;
+        if (config.restore_workspace && workspaceIndex !== -1 && layoutState.workspace !== workspaceIndex) {
+            layoutState.workspace = workspaceIndex;
             changed = true;
         }
         // Save Minimized
-        if (config.restore_minimized && savedStates[identity].minimized !== minimized) {
-            savedStates[identity].minimized = minimized;
+        if (config.restore_minimized && layoutState.minimized !== minimized) {
+            layoutState.minimized = minimized;
             changed = true;
         }
         // Save Above
-        if (config.restore_above && savedStates[identity].above !== above) {
-            savedStates[identity].above = above;
+        if (config.restore_above && layoutState.above !== above) {
+            layoutState.above = above;
             changed = true;
         }
         // Save Sticky
-        if (config.restore_sticky && savedStates[identity].sticky !== sticky) {
-            savedStates[identity].sticky = sticky;
+        if (config.restore_sticky && layoutState.sticky !== sticky) {
+            layoutState.sticky = sticky;
             changed = true;
         }
 
-        // If we are restoring position and the monitor is different, then save the new monitor.
-        // Always written, 0 included: restore reads a missing monitor as "no preference".
-        if (config.restore_pos && monitorIndex >= 0
-              && savedStates[identity].monitor !== monitorIndex) {
-            savedStates[identity].monitor = monitorIndex;
+        // Save physical monitor ID rather than Mutter's volatile monitor index.
+        if (config.restore_pos && monitorId && layoutState.monitorId !== monitorId) {
+            layoutState.monitorId = monitorId;
             changed = true;
         }
 
         // If maximized, we only save the maximized flag, NOT the current coordinates (which would be full screen).
         // Otherwise, we would overwrite the "normal" dimensions with the full-screen ones.
         if (isMaximized) {
-            if (config.restore_maximized && savedStates[identity].maximized !== true) {
-                savedStates[identity].maximized = true;
+            if (config.restore_maximized && layoutState.maximized !== true) {
+                layoutState.maximized = true;
                 changed = true;
             }
-            // We don't save w/h/x/y when maximized to preserve the "unmaximized" state.
+            // We don't save w/h/rx/ry when maximized to preserve the "unmaximized" state.
         } else {
             // If not maximized, we save dimensions and position and set maximized to false
-            if (config.restore_maximized && savedStates[identity].maximized !== false) {
-                savedStates[identity].maximized = false;
+            if (config.restore_maximized && layoutState.maximized !== false) {
+                layoutState.maximized = false;
                 changed = true;
             }
-            if (config.restore_size && w > 50 && h > 50) {
-                savedStates[identity].width = w;
-                savedStates[identity].height = h;
+            if (config.restore_size && w > 50 && h > 50 &&
+                (layoutState.width !== w || layoutState.height !== h)) {
+                layoutState.width = w;
+                layoutState.height = h;
                 changed = true;
             }
-            if (config.restore_pos && x > -10000 && y > -10000) {
-                savedStates[identity].x = x;
-                savedStates[identity].y = y;
+            if (config.restore_pos && rx !== undefined && ry !== undefined && x > -10000 && y > -10000 &&
+                (layoutState.rx !== rx || layoutState.ry !== ry)) {
+                layoutState.rx = rx;
+                layoutState.ry = ry;
                 changed = true;
             }
         }
 
         // Save changes if any
         if (changed) {
+            savedStates[identity].layouts[monitorInfo.layoutKey] = layoutState;
+
+            // Once the single-monitor layout has been saved under the new layout-keyed
+            // format, drop migrated legacy flat fields — unless we only saved while
+            // maximized and haven't captured unmaximized rx/ry yet. In multi-monitor
+            // mode, keep legacy fields intact so single-monitor fallback still works
+            // when undocked.
+            const canDropLegacy = monitorInfo.nMonitors === 1 &&
+                (!isMaximized || savedStates[identity].x === undefined || layoutState.rx !== undefined);
+            if (canDropLegacy) {
+                for (const legacyKey of LEGACY_STATE_KEYS) {
+                    if (legacyKey in savedStates[identity]) {
+                        delete savedStates[identity][legacyKey];
+                    }
+                }
+            }
+
             this._settings.set_string('window-app-states', JSON.stringify(savedStates));
         }
+
+        return true;
     }
 
     // Centers the window on the current monitor's work area.

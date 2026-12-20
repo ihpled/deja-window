@@ -14,7 +14,7 @@
     </key>
 
     <!-- Saved Window States (JSON Object) -->
-    <!-- Format: {"wm_class": {"w": 800, "h": 600, "x": 0, "y": 0, "maximized": false}, ...} -->
+    <!-- Format: {"wm_class": {"layouts": {"<layoutKey>": {"monitorId": "...", "rx": 0, "ry": 0, "width": 800, "height": 600, "maximized": false}}}, ...} -->
     <key name="window-app-states" type="s">
       <default>'{}'</default>
       <summary>Saved window states</summary>
