@@ -91,6 +91,7 @@ Rules applied automatically to every *normal* window that doesn't already match 
 * **Keyboard Shortcut**: Optional keyboard shortcut for the same action (disabled by default). Click the row to capture a key combination using Ctrl, Alt, or Super.
 * **Enabled**: The master switch for Deja Window. When off, the extension stays installed and active but all window tracking, restoring and saving is bypassed.
 * **Show Icon in Top Bar**: Adds an indicator to the top bar with quick access to Preferences and to the Enabled switch above.
+* **Show “Deja Window” in Window Menu**: Toggles the "Deja Window" submenu in GNOME's window title-bar menu (enabled by default).
 
 ## **🖱️ Window Menu Rule Editor**
 

@@ -7,6 +7,7 @@ UPDATES_DIR="$HOME/.local/share/gnome-shell/extension-updates/$UUID"
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 SRC_DIR="$PROJECT_ROOT/src"
+PO_DIR="$PROJECT_ROOT/po"
 
 # deja-window.png is excluded on purpose: it's the full-color logo used only
 # for the extensions.gnome.org listing, not loaded by the extension at runtime.
@@ -38,6 +39,18 @@ fi
 # 1. Compile Schemas
 echo "⚙️ Compiling schemas..."
 glib-compile-schemas "$SRC_DIR/schemas/"
+
+# 2. Compile Translations
+if [ -d "$PO_DIR" ] && compgen -G "$PO_DIR/*.po" >/dev/null; then
+    echo "🌐 Compiling translations..."
+    rm -rf "$SRC_DIR/locale"
+    for po in "$PO_DIR"/*.po; do
+        lang=$(basename "$po" .po)
+        mkdir -p "$SRC_DIR/locale/$lang/LC_MESSAGES"
+        msgfmt -o "$SRC_DIR/locale/$lang/LC_MESSAGES/$UUID.mo" "$po"
+    done
+    FILES_TO_INSTALL="$FILES_TO_INSTALL locale"
+fi
 
 # Move to source directory to simplify file operations
 cd "$SRC_DIR" || exit

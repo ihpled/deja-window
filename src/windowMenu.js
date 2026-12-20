@@ -1,8 +1,13 @@
 import Gio from 'gi://Gio';
 import St from 'gi://St';
+import { gettext as _ } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as WindowMenu from 'resource:///org/gnome/shell/ui/windowMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+
+// Marks module-level strings for xgettext extraction without calling gettext()
+// before the extension instance initializes its translation domain.
+const N_ = s => s;
 
 // Default restore_* flags applied to a rule created from the window menu: the
 // user flipped "Manage this window" meaning "manage everything about this
@@ -27,14 +32,14 @@ const NEW_RULE_DEFAULTS = {
 // on Visible Workspace"): the window menu is narrow and every label widens it.
 // 'dependsOn' greys a switch out while the flag it refines is off.
 const RESTORE_TOGGLES = [
-    { key: 'restore_size', label: 'Size' },
-    { key: 'restore_pos', label: 'Position' },
-    { key: 'restore_maximized', label: 'Maximized' },
-    { key: 'restore_workspace', label: 'Workspace' },
-    { key: 'switch_to_workspace', label: 'Switch to Workspace', dependsOn: 'restore_workspace' },
-    { key: 'restore_minimized', label: 'Minimized' },
-    { key: 'restore_above', label: 'Always on Top' },
-    { key: 'restore_sticky', label: 'On All Workspaces' },
+    { key: 'restore_size', label: N_('Size') },
+    { key: 'restore_pos', label: N_('Position') },
+    { key: 'restore_maximized', label: N_('Maximized') },
+    { key: 'restore_workspace', label: N_('Workspace') },
+    { key: 'switch_to_workspace', label: N_('Switch to Workspace'), dependsOn: 'restore_workspace' },
+    { key: 'restore_minimized', label: N_('Minimized') },
+    { key: 'restore_above', label: N_('Always on Top') },
+    { key: 'restore_sticky', label: N_('On All Workspaces') },
 ];
 
 // Identity patterns (especially titles) can be arbitrarily long; the header
@@ -174,15 +179,17 @@ export class DejaWindowMenu {
         const { state, activeConfig, pattern, globalDefaults } = status;
 
         if (state === 'class' || state === 'name') {
-            if (activeConfig.is_regex) return `${ellipsize(activeConfig.wm_class)} — regex rule`;
-            return `${ellipsize(pattern)} — matched by ${state === 'name' ? 'title' : 'class'}`;
+            if (activeConfig.is_regex) return _('%s — regex rule').replace('%s', ellipsize(activeConfig.wm_class));
+            return (state === 'name'
+                ? _('%s — matched by title')
+                : _('%s — matched by class')).replace('%s', ellipsize(pattern));
         }
         if (state === 'excluded-class' || state === 'excluded-title') {
-            return `${ellipsize(pattern)} — excluded`;
+            return _('%s — excluded').replace('%s', ellipsize(pattern));
         }
         // Nothing explicit: Global Defaults may still be managing this window,
         // so don't claim it's untouched when it isn't.
-        return globalDefaults.enabled ? 'Managed by Global Defaults' : 'Not managed';
+        return globalDefaults.enabled ? _('Managed by Global Defaults') : _('Not managed');
     }
 
     // Flattens _readState into what the switches actually need.
@@ -270,7 +277,7 @@ export class DejaWindowMenu {
         });
         submenu.menu.addMenuItem(items.header);
 
-        items.manage = addSwitch('Manage this Window', active => {
+        items.manage = addSwitch(_('Manage this Window'), active => {
             if (!active) {
                 this._applyState(window, wmClass, title, 'unmanaged');
                 return;
@@ -290,7 +297,7 @@ export class DejaWindowMenu {
             this._applyState(window, wmClass, title, target);
         });
 
-        items.mode = addSwitch('Match by Window Title', active => {
+        items.mode = addSwitch(_('Match by Window Title'), active => {
             const st = this._status(wmClass, title);
             if (st.managed) {
                 this._applyState(window, wmClass, title, active ? 'name' : 'class');
@@ -299,7 +306,7 @@ export class DejaWindowMenu {
             }
         });
 
-        items.exclude = addSwitch('Exclude from Global Defaults', active => {
+        items.exclude = addSwitch(_('Exclude from Global Defaults'), active => {
             if (active) {
                 const { modeIsTitle } = this._status(wmClass, title);
                 const byTitle = wmClass ? modeIsTitle : true;
@@ -317,7 +324,7 @@ export class DejaWindowMenu {
         // which is the *window* menu, so it would close this submenu — the very
         // thing it lives in. Showing/hiding plain items is both simpler and
         // free of that ownership problem.
-        items.restore = new PopupMenu.PopupMenuItem('Restore');
+        items.restore = new PopupMenu.PopupMenuItem(_('Restore'));
         items.restore.add_child(new St.Bin({
             style_class: 'popup-menu-item-expander',
             x_expand: true,
@@ -332,26 +339,26 @@ export class DejaWindowMenu {
         submenu.menu.addMenuItem(items.restore);
 
         for (const toggle of RESTORE_TOGGLES) {
-            items[toggle.key] = addSwitch(toggle.label, active => {
+            items[toggle.key] = addSwitch(_(toggle.label), active => {
                 this._updateActiveConfig(wmClass, title, config => {
                     config[toggle.key] = active;
                 });
             });
         }
 
-        items.lock = addSwitch('Lock (don’t record changes)', active => {
+        items.lock = addSwitch(_('Lock (don’t record changes)'), active => {
             this._updateActiveConfig(wmClass, title, config => {
                 config.locked = active;
             });
         });
 
-        items.capture = new PopupMenu.PopupMenuItem('Save Current State Now');
+        items.capture = new PopupMenu.PopupMenuItem(_('Save Current State Now'));
         items.capture.connect('activate', () => this._captureState(window, wmClass, title));
         submenu.menu.addMenuItem(items.capture);
 
         submenu.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        const moreItem = new PopupMenu.PopupMenuItem('More Options…');
+        const moreItem = new PopupMenu.PopupMenuItem(_('More Options…'));
         moreItem.connect('activate', () => this._openCustomize(wmClass, title));
         submenu.menu.addMenuItem(moreItem);
 
@@ -498,7 +505,7 @@ export class DejaWindowMenu {
 
         const saved = this._extension.captureWindowState(window, activeConfig.wm_class);
         this._showOsd(saved ? 'document-save-symbolic' : 'dialog-error-symbolic',
-            saved ? 'Window state saved' : 'Could not save window state');
+            saved ? _('Window state saved') : _('Could not save window state'));
     }
 
     // Transient on-screen confirmation (the menu closes on activation, so

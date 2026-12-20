@@ -63,6 +63,13 @@
       <description>Whether to show an icon in the top bar for quick access to Deja Window settings and to toggle its functionality on/off.</description>
     </key>
 
+    <!-- Whether to add the "Deja Window" submenu to GNOME's window title-bar menu -->
+    <key name="show-window-menu" type="b">
+      <default>true</default>
+      <summary>Show in window menu</summary>
+      <description>Whether to add the "Deja Window" submenu to the window title-bar menu.</description>
+    </key>
+
     <!-- Logical on/off switch surfaced in the top bar indicator's menu. When false,
          the extension stays enabled (so the indicator/menu remain available) but
          all window tracking, restoring and saving is bypassed. -->

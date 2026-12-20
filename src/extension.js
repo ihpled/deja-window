@@ -3,7 +3,7 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
-import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
+import { Extension, gettext as _ } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -262,9 +262,13 @@ export default class DejaWindowExtension extends Extension {
             this._flushDeferredRestores();
         });
 
-        // "Deja Window" submenu injected into GNOME's window (title bar) menu
-        this._windowMenu = new DejaWindowMenu(this);
-        this._windowMenu.enable();
+        // "Deja Window" submenu injected into GNOME's window (title bar) menu,
+        // enabled/disabled live via the show-window-menu preference.
+        this._windowMenu = null;
+        this._settings.connectObject('changed::show-window-menu', () => {
+            this._updateWindowMenu();
+        }, this);
+        this._updateWindowMenu();
     }
 
     disable() {
@@ -329,6 +333,19 @@ export default class DejaWindowExtension extends Extension {
         this._functionalityEnabled = true;
     }
 
+    _updateWindowMenu() {
+        const show = this._settings.get_boolean('show-window-menu');
+        if (show) {
+            if (!this._windowMenu) {
+                this._windowMenu = new DejaWindowMenu(this);
+                this._windowMenu.enable();
+            }
+        } else if (this._windowMenu) {
+            this._windowMenu.disable();
+            this._windowMenu = null;
+        }
+    }
+
     // --- TOP BAR INDICATOR ---
 
     _updateIndicator() {
@@ -350,13 +367,13 @@ export default class DejaWindowExtension extends Extension {
             style_class: 'system-status-icon'
         }));
 
-        const settingsItem = new PopupMenu.PopupMenuItem('Deja Window Settings');
+        const settingsItem = new PopupMenu.PopupMenuItem(_('Deja Window Settings'));
         settingsItem.connect('activate', () => this.openPreferences());
         indicator.menu.addMenuItem(settingsItem);
 
         // Puts every managed window back where its rule says, for layouts that
         // drifted through temporary moves and resizes. Same as the shortcut.
-        const restoreAllItem = new PopupMenu.PopupMenuItem('Restore All Windows Now');
+        const restoreAllItem = new PopupMenu.PopupMenuItem(_('Restore All Windows Now'));
         restoreAllItem.setSensitive(this._functionalityEnabled);
         restoreAllItem.connect('activate', () => this.restoreAllWindows());
         indicator.menu.addMenuItem(restoreAllItem);
@@ -366,7 +383,7 @@ export default class DejaWindowExtension extends Extension {
         // Logical on/off switch: bypasses window tracking/restore/save without
         // actually disabling the extension, so the indicator and this menu
         // stay available to switch it back on.
-        const enabledItem = new PopupMenu.PopupSwitchMenuItem('Active', this._functionalityEnabled);
+        const enabledItem = new PopupMenu.PopupSwitchMenuItem(_('Active'), this._functionalityEnabled);
         enabledItem.connect('toggled', (_item, state) => {
             this._settings.set_boolean('functionality-enabled', state);
         });

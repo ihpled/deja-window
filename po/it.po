@@ -1,0 +1,550 @@
+# Italian translation for Deja Window.
+# Copyright (C) 2026 Deja Window contributors
+# This file is distributed under the same license as the Deja Window package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Deja Window\n"
+"Report-Msgid-Bugs-To: https://github.com/ihpled/deja-window/issues\n"
+"POT-Creation-Date: 2026-12-20 02:22+0100\n"
+"PO-Revision-Date: 2026-12-20 02:25+0100\n"
+"Last-Translator: Deja Window contributors\n"
+"Language-Team: Italian\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: src/extension.js:370
+msgid "Deja Window Settings"
+msgstr "Impostazioni di Deja Window"
+
+#: src/extension.js:376 src/prefs.js:201
+msgid "Restore All Windows Now"
+msgstr "Ripristina tutte le finestre ora"
+
+#: src/extension.js:386 src/prefs.js:154
+msgid "Active"
+msgstr "Attiva"
+
+#: src/windowMenu.js:35 src/prefs.js:19
+msgid "Size"
+msgstr "Dimensione"
+
+#: src/windowMenu.js:36 src/prefs.js:20
+msgid "Position"
+msgstr "Posizione"
+
+#: src/windowMenu.js:37 src/prefs.js:28
+msgid "Maximized"
+msgstr "Massimizzata"
+
+#: src/windowMenu.js:38 src/prefs.js:29
+msgid "Workspace"
+msgstr "Spazio di lavoro"
+
+#: src/windowMenu.js:39 src/prefs.js:32
+msgid "Switch to Workspace"
+msgstr "Passa allo spazio di lavoro"
+
+#: src/windowMenu.js:40 src/prefs.js:36
+msgid "Minimized"
+msgstr "Minimizzata"
+
+#: src/windowMenu.js:41 src/prefs.js:37
+msgid "Always on Top"
+msgstr "Sempre in primo piano"
+
+#: src/windowMenu.js:42 src/prefs.js:38
+msgid "On All Workspaces"
+msgstr "Su tutti gli spazi di lavoro"
+
+#: src/windowMenu.js:182
+#, javascript-format
+msgid "%s — regex rule"
+msgstr "%s — regola regex"
+
+#: src/windowMenu.js:184
+#, javascript-format
+msgid "%s — matched by title"
+msgstr "%s — corrispondenza per titolo"
+
+#: src/windowMenu.js:185
+#, javascript-format
+msgid "%s — matched by class"
+msgstr "%s — corrispondenza per classe"
+
+#: src/windowMenu.js:188
+#, javascript-format
+msgid "%s — excluded"
+msgstr "%s — esclusa"
+
+#: src/windowMenu.js:192
+msgid "Managed by Global Defaults"
+msgstr "Gestita dalle impostazioni globali"
+
+#: src/windowMenu.js:192
+msgid "Not managed"
+msgstr "Non gestita"
+
+#: src/windowMenu.js:280
+msgid "Manage this Window"
+msgstr "Gestisci questa finestra"
+
+#: src/windowMenu.js:300
+msgid "Match by Window Title"
+msgstr "Abbina per titolo della finestra"
+
+#: src/windowMenu.js:309
+msgid "Exclude from Global Defaults"
+msgstr "Escludi dalle impostazioni globali"
+
+#: src/windowMenu.js:327 src/prefs.js:205 src/prefs.js:773
+msgid "Restore"
+msgstr "Ripristina"
+
+#: src/windowMenu.js:349
+msgid "Lock (don’t record changes)"
+msgstr "Blocca (non registrare modifiche)"
+
+#: src/windowMenu.js:355
+msgid "Save Current State Now"
+msgstr "Salva lo stato attuale ora"
+
+#: src/windowMenu.js:361
+msgid "More Options…"
+msgstr "Altre opzioni…"
+
+#: src/windowMenu.js:508
+msgid "Window state saved"
+msgstr "Stato della finestra salvato"
+
+#: src/windowMenu.js:508
+msgid "Could not save window state"
+msgstr "Impossibile salvare lo stato della finestra"
+
+#: src/prefs.js:23
+msgid "Avoid Overlap for Additional Windows"
+msgstr "Evita sovrapposizioni per finestre aggiuntive"
+
+#: src/prefs.js:24
+msgid ""
+"Offset this window when another one of the same app already sits at the "
+"restored position"
+msgstr ""
+"Sposta leggermente questa finestra quando un’altra della stessa app occupa "
+"già la posizione ripristinata"
+
+#: src/prefs.js:33
+msgid "Activate the workspace where the window is restored"
+msgstr "Attiva lo spazio di lavoro in cui viene ripristinata la finestra"
+
+#: src/prefs.js:49
+msgid "Nothing — the window is tracked but never restored"
+msgstr "Nulla — la finestra viene tracciata ma mai ripristinata"
+
+#: src/prefs.js:50
+msgid "Everything"
+msgstr "Tutto"
+
+#: src/prefs.js:115
+msgid "Applications"
+msgstr "Applicazioni"
+
+#: src/prefs.js:119
+msgid "Application Configuration"
+msgstr "Configurazione applicazioni"
+
+#: src/prefs.js:120
+msgid "Add windows to manage."
+msgstr "Aggiungi le finestre da gestire."
+
+#: src/prefs.js:130 src/prefs.js:1363
+msgid "Global Defaults"
+msgstr "Predefinite globali"
+
+#: src/prefs.js:139
+msgid "Settings"
+msgstr "Impostazioni"
+
+#: src/prefs.js:149
+msgid "Status"
+msgstr "Stato"
+
+#: src/prefs.js:155
+msgid ""
+"When off, Deja Window stays installed but all window tracking, restoring and "
+"saving is bypassed."
+msgstr ""
+"Quando è spenta, Deja Window resta installata ma il tracciamento, il "
+"ripristino e il salvataggio delle finestre vengono sospesi."
+
+#: src/prefs.js:163
+msgid "Top Bar"
+msgstr "Barra superiore"
+
+#: src/prefs.js:164
+msgid ""
+"Quickly access Deja Window settings or enable/disable the extension from the "
+"top bar."
+msgstr ""
+"Accedi rapidamente alle impostazioni di Deja Window o attiva/disattiva "
+"l’estensione dalla barra superiore."
+
+#: src/prefs.js:169
+msgid "Show Icon in Top Bar"
+msgstr "Mostra icona nella barra superiore"
+
+#: src/prefs.js:177
+msgid "Window Menu"
+msgstr "Menu finestra"
+
+#: src/prefs.js:178
+msgid "Quickly manage rules from a window’s title-bar right-click menu."
+msgstr ""
+"Gestisci rapidamente le regole dal menu contestuale della barra del titolo."
+
+#: src/prefs.js:183
+msgid "Show “Deja Window” in Window Menu"
+msgstr "Mostra «Deja Window» nel menu finestra"
+
+#: src/prefs.js:195
+msgid "Restore All Windows"
+msgstr "Ripristina tutte le finestre"
+
+#: src/prefs.js:196
+msgid ""
+"Put every managed window that is open back to its saved layout, for when "
+"temporary moves and resizes have piled up."
+msgstr ""
+"Riporta ogni finestra gestita attualmente aperta al suo layout salvato, "
+"quando spostamenti e ridimensionamenti temporanei si sono accumulati."
+
+#: src/prefs.js:202
+msgid "Also available from the top bar icon menu"
+msgstr "Disponibile anche dal menu dell’icona nella barra superiore"
+
+#: src/prefs.js:221
+msgid "Keyboard Shortcut"
+msgstr "Scorciatoia da tastiera"
+
+#: src/prefs.js:222
+msgid "Click to set a key combination (disabled by default)"
+msgstr "Fai clic per impostare una combinazione di tasti (disattivata per impostazione predefinita)"
+
+#: src/prefs.js:226
+msgid "Disabled"
+msgstr "Disattivata"
+
+#: src/prefs.js:233
+msgid "Disable Shortcut"
+msgstr "Disattiva scorciatoia"
+
+#: src/prefs.js:259
+msgid "Set Shortcut"
+msgstr "Imposta scorciatoia"
+
+#: src/prefs.js:264 src/prefs.js:477 src/prefs.js:1050 src/prefs.js:1449
+msgid "Cancel"
+msgstr "Annulla"
+
+#: src/prefs.js:281
+msgid "Press a new shortcut"
+msgstr "Premi una nuova scorciatoia"
+
+#: src/prefs.js:286
+msgid ""
+"Include Ctrl, Alt, or Super.\n"
+"Press Esc to cancel or Backspace to disable."
+msgstr ""
+"Includi Ctrl, Alt o Super.\n"
+"Premi Esc per annullare o Backspace per disattivare."
+
+#: src/prefs.js:324
+msgid "Include Ctrl, Alt, or Super so normal typing is not captured."
+msgstr ""
+"Includi Ctrl, Alt o Super per evitare di intercettare la normale digitazione."
+
+#: src/prefs.js:332
+msgid "That key combination cannot be used as a global shortcut."
+msgstr ""
+"Questa combinazione di tasti non può essere usata come scorciatoia globale."
+
+#: src/prefs.js:362
+msgid "Backup & Restore"
+msgstr "Backup e ripristino"
+
+#: src/prefs.js:363
+msgid ""
+"Export your application rules and Global Defaults to a file, or import them "
+"back."
+msgstr ""
+"Esporta su file le regole delle applicazioni e le predefinite globali, "
+"oppure importale nuovamente."
+
+#: src/prefs.js:368
+msgid "Configuration File"
+msgstr "File di configurazione"
+
+#: src/prefs.js:373
+msgid "Export…"
+msgstr "Esporta…"
+
+#: src/prefs.js:379
+msgid "Import…"
+msgstr "Importa…"
+
+#: src/prefs.js:386
+msgid "Import Failed"
+msgstr "Importazione non riuscita"
+
+#: src/prefs.js:391
+msgid "OK"
+msgstr "OK"
+
+#: src/prefs.js:404
+msgid "Export Configuration"
+msgstr "Esporta configurazione"
+
+#: src/prefs.js:422 src/prefs.js:458
+msgid "Import Configuration"
+msgstr "Importa configurazione"
+
+#: src/prefs.js:443
+msgid "The selected file is not a valid Deja Window backup."
+msgstr "Il file selezionato non è un backup valido di Deja Window."
+
+#: src/prefs.js:451
+msgid ""
+"The selected file does not contain any application rules or Global Defaults."
+msgstr ""
+"Il file selezionato non contiene regole per applicazioni né predefinite "
+"globali."
+
+#: src/prefs.js:461
+#, javascript-format
+msgid "The file contains %d application rule."
+msgid_plural "The file contains %d application rules."
+msgstr[0] "Il file contiene %d regola per applicazione."
+msgstr[1] "Il file contiene %d regole per applicazioni."
+
+#: src/prefs.js:465
+msgid "The file contains no application rules."
+msgstr "Il file non contiene alcuna regola per applicazioni."
+
+#: src/prefs.js:471
+msgid "Also import Global Defaults (replaces the current ones)"
+msgstr "Importa anche le predefinite globali (sostituisce quelle attuali)"
+
+#: src/prefs.js:479
+msgid "Add to Existing Rules"
+msgstr "Aggiungi alle regole esistenti"
+
+#: src/prefs.js:480
+msgid "Replace Existing Rules"
+msgstr "Sostituisci le regole esistenti"
+
+#: src/prefs.js:484
+msgid "Import"
+msgstr "Importa"
+
+#: src/prefs.js:535
+msgid "Select a Known App"
+msgstr "Seleziona un’app conosciuta"
+
+#: src/prefs.js:544
+msgid "Search…"
+msgstr "Cerca…"
+
+#: src/prefs.js:643
+msgid "Match By"
+msgstr "Abbina per"
+
+#: src/prefs.js:649
+msgid "WM_CLASS"
+msgstr "WM_CLASS"
+
+#: src/prefs.js:653 src/prefs.js:1028
+msgid "Window Title"
+msgstr "Titolo finestra"
+
+#: src/prefs.js:663
+msgid "Regular Expression"
+msgstr "Espressione regolare"
+
+#: src/prefs.js:664
+msgid "Treat the pattern as a regex, e.g. \"^DevTools.*\""
+msgstr "Tratta il pattern come regex, es. «^DevTools.*»"
+
+#: src/prefs.js:673
+msgid "Pattern"
+msgstr "Pattern"
+
+#: src/prefs.js:676
+msgid "WM_CLASS or Title"
+msgstr "WM_CLASS o titolo"
+
+#: src/prefs.js:688
+msgid "Pick a known app"
+msgstr "Scegli un’app conosciuta"
+
+#: src/prefs.js:719
+msgid "Add this rule"
+msgstr "Aggiungi questa regola"
+
+#: src/prefs.js:839 src/prefs.js:1343
+msgid "The pattern cannot be empty"
+msgstr "Il pattern non può essere vuoto"
+
+#: src/prefs.js:845 src/prefs.js:908 src/prefs.js:1349
+#, javascript-format
+msgid "Invalid regular expression: %s"
+msgstr "Espressione regolare non valida: %s"
+
+#: src/prefs.js:852
+msgid "This rule no longer exists"
+msgstr "Questa regola non esiste più"
+
+#: src/prefs.js:857
+msgid "Another rule already matches that"
+msgstr "Un’altra regola corrisponde già a questo valore"
+
+#: src/prefs.js:915
+msgid "A rule already matches that"
+msgstr "Esiste già una regola per questo valore"
+
+#: src/prefs.js:988
+msgid ""
+"Deja Window is not running, so the current window state could not be read."
+msgstr ""
+"Deja Window non è in esecuzione, quindi non è stato possibile leggere lo "
+"stato attuale della finestra."
+
+#: src/prefs.js:1011
+#, javascript-format
+msgid "No open window matches “%s”."
+msgstr "Nessuna finestra aperta corrisponde a «%s»."
+
+#: src/prefs.js:1012
+#, javascript-format
+msgid "No rule found for “%s”."
+msgstr "Nessuna regola trovata per «%s»."
+
+#: src/prefs.js:1016
+#, javascript-format
+msgid "Current window state saved for “%s”."
+msgstr "Stato attuale della finestra salvato per «%s»."
+
+#: src/prefs.js:1028
+msgid "Window Class"
+msgstr "Classe finestra"
+
+#: src/prefs.js:1029 src/prefs.js:1123 src/prefs.js:1480
+msgid "Regex"
+msgstr "Regex"
+
+#: src/prefs.js:1047
+msgid "Edit Matching"
+msgstr "Modifica corrispondenza"
+
+#: src/prefs.js:1051
+msgid "Save"
+msgstr "Salva"
+
+#: src/prefs.js:1099
+msgid "Managed Windows"
+msgstr "Finestre gestite"
+
+#: src/prefs.js:1117 src/prefs.js:1479
+msgid "Title"
+msgstr "Titolo"
+
+#: src/prefs.js:1119 src/prefs.js:1479
+msgid "Class"
+msgstr "Classe"
+
+#: src/prefs.js:1161
+msgid "Matching"
+msgstr "Corrispondenza"
+
+#: src/prefs.js:1167
+msgid "Change what this rule matches"
+msgstr "Modifica a cosa corrisponde questa regola"
+
+#: src/prefs.js:1189
+msgid ""
+"Save the current window position/size as the fixed state (requires Locked)"
+msgstr ""
+"Salva la posizione/dimensione attuale della finestra come stato fisso "
+"(richiede Bloccata)"
+
+#: src/prefs.js:1198
+msgid "Locked"
+msgstr "Bloccata"
+
+#: src/prefs.js:1198
+msgid "Freeze the saved state: window changes are no longer recorded"
+msgstr ""
+"Congela lo stato salvato: le modifiche alla finestra non vengono più "
+"registrate"
+
+#: src/prefs.js:1217
+msgid "Remove Configuration"
+msgstr "Rimuovi configurazione"
+
+#: src/prefs.js:1356
+msgid "That app is already excluded"
+msgstr "Questa app è già esclusa"
+
+#: src/prefs.js:1364
+msgid ""
+"Applied automatically to every normal window with no rule above. A rule "
+"above always takes priority."
+msgstr ""
+"Applicate automaticamente a ogni finestra normale senza una regola "
+"specifica. Le regole specifiche hanno sempre la priorità."
+
+#: src/prefs.js:1369
+msgid "Excluded Apps"
+msgstr "App escluse"
+
+#: src/prefs.js:1370
+msgid "These apps are never managed by Global Defaults, even when enabled."
+msgstr ""
+"Queste app non vengono mai gestite dalle predefinite globali, anche quando "
+"sono attive."
+
+#: src/prefs.js:1383
+msgid "Add this exclusion"
+msgstr "Aggiungi questa esclusione"
+
+#: src/prefs.js:1428
+msgid "Enabled"
+msgstr "Abilitate"
+
+#: src/prefs.js:1429
+msgid "Manage every normal window that has no rule above (experimental)"
+msgstr ""
+"Gestisci ogni finestra normale senza una regola specifica (sperimentale)"
+
+#: src/prefs.js:1444
+msgid "Enable Global Defaults?"
+msgstr "Abilitare le predefinite globali?"
+
+#: src/prefs.js:1445
+msgid ""
+"This will manage every normal window of every application that doesn’t "
+"already have its own rule above. It is an experimental feature. Some apps "
+"may not handle programmatic resizing or repositioning well and could become "
+"unstable. You can add misbehaving apps to the exclude list below at any time."
+msgstr ""
+"Verrà gestita ogni finestra normale di tutte le applicazioni che non hanno "
+"già una propria regola. È una funzionalità sperimentale: alcune app "
+"potrebbero non gestire bene il ridimensionamento o lo spostamento automatico "
+"e diventare instabili. Puoi aggiungere in qualsiasi momento le app "
+"problematiche all’elenco delle esclusioni qui sotto."
+
+#: src/prefs.js:1450
+msgid "Enable"
+msgstr "Abilita"

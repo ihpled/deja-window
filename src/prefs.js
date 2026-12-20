@@ -3,7 +3,11 @@ import Gtk from 'gi://Gtk';
 import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+import { ExtensionPreferences, gettext as _, ngettext } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+
+// Marks module-level strings for xgettext extraction without calling gettext()
+// before ExtensionPreferences initializes its translation domain.
+const N_ = s => s;
 
 // The restore options, in the order they're shown, shared by per-app rules and
 // Global Defaults — the same set and the same short labels as the window menu's
@@ -12,26 +16,26 @@ import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/
 // greyed out while its parent is off, and left out of the section's summary so
 // that stays a list of what actually gets restored.
 const RESTORE_OPTIONS = [
-    { key: 'restore_size', label: 'Size' },
-    { key: 'restore_pos', label: 'Position' },
+    { key: 'restore_size', label: N_('Size') },
+    { key: 'restore_pos', label: N_('Position') },
     {
         key: 'avoid_overlap',
-        label: 'Avoid Overlap for Additional Windows',
-        subtitle: 'Offset this window when another one of the same app already sits at the restored position',
+        label: N_('Avoid Overlap for Additional Windows'),
+        subtitle: N_('Offset this window when another one of the same app already sits at the restored position'),
         dependsOn: 'restore_pos',
         defaultOn: true,
     },
-    { key: 'restore_maximized', label: 'Maximized' },
-    { key: 'restore_workspace', label: 'Workspace' },
+    { key: 'restore_maximized', label: N_('Maximized') },
+    { key: 'restore_workspace', label: N_('Workspace') },
     {
         key: 'switch_to_workspace',
-        label: 'Switch to Workspace',
-        subtitle: 'Activate the workspace where the window is restored',
+        label: N_('Switch to Workspace'),
+        subtitle: N_('Activate the workspace where the window is restored'),
         dependsOn: 'restore_workspace',
     },
-    { key: 'restore_minimized', label: 'Minimized' },
-    { key: 'restore_above', label: 'Always on Top' },
-    { key: 'restore_sticky', label: 'On All Workspaces' },
+    { key: 'restore_minimized', label: N_('Minimized') },
+    { key: 'restore_above', label: N_('Always on Top') },
+    { key: 'restore_sticky', label: N_('On All Workspaces') },
 ];
 
 // Keeps the collapsed "Restore" row informative: what this rule actually
@@ -42,10 +46,10 @@ function restoreSummary(values) {
     const primary = RESTORE_OPTIONS.filter(option => !option.dependsOn);
     const active = primary.filter(option => !!values[option.key]);
 
-    if (active.length === 0) return 'Nothing — the window is tracked but never restored';
-    if (active.length === primary.length) return 'Everything';
+    if (active.length === 0) return _('Nothing — the window is tracked but never restored');
+    if (active.length === primary.length) return _('Everything');
 
-    const text = active.map(option => option.label).join(', ');
+    const text = active.map(option => _(option.label)).join(', ');
     return text.length > MAX_RESTORE_SUMMARY
         ? `${text.slice(0, MAX_RESTORE_SUMMARY - 1)}…`
         : text;
@@ -108,12 +112,12 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
 
         const settings = this.getSettings();
         const page = new Adw.PreferencesPage({
-            title: 'Applications',
+            title: _('Applications'),
             icon_name: 'preferences-desktop-apps-symbolic'
         });
         const group = new Adw.PreferencesGroup({
-            title: 'Application Configuration',
-            description: 'Add windows to manage.'
+            title: _('Application Configuration'),
+            description: _('Add windows to manage.')
         });
         page.add(group);
 
@@ -123,7 +127,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         // one full page, adding 9+ more switches plus the exclude list here made
         // the main page too long to scan at a glance.
         const defaultsPage = new Adw.PreferencesPage({
-            title: 'Global Defaults',
+            title: _('Global Defaults'),
             icon_name: 'globe-symbolic'
         }); // custom icon, see src/icons/globe-symbolic.svg and the search path added above
         window.add(defaultsPage);
@@ -132,7 +136,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         // kept separate from Global Defaults since it's about the extension
         // itself rather than window-restore behavior.
         const settingsPage = new Adw.PreferencesPage({
-            title: 'Settings',
+            title: _('Settings'),
             icon_name: 'preferences-system-symbolic'
         });
         window.add(settingsPage);
@@ -142,13 +146,13 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         // from the indicator stays in sync either way. Placed first/prominently
         // since it's the master switch for all window tracking/restore/save.
         const statusGroup = new Adw.PreferencesGroup({
-            title: 'Status'
+            title: _('Status')
         });
         settingsPage.add(statusGroup);
 
         const statusRow = new Adw.ActionRow({
-            title: 'Active',
-            subtitle: 'When off, Deja Window stays installed but all window tracking, restoring and saving is bypassed.'
+            title: _('Active'),
+            subtitle: _('When off, Deja Window stays installed but all window tracking, restoring and saving is bypassed.')
         });
         const statusSwitch = new Gtk.Switch({ valign: Gtk.Align.CENTER });
         settings.bind('functionality-enabled', statusSwitch, 'active', Gio.SettingsBindFlags.DEFAULT);
@@ -156,35 +160,49 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         statusGroup.add(statusRow);
 
         const indicatorGroup = new Adw.PreferencesGroup({
-            title: 'Top Bar',
-            description: 'Quickly access Deja Window settings or enable/disable the extension from the top bar.'
+            title: _('Top Bar'),
+            description: _('Quickly access Deja Window settings or enable/disable the extension from the top bar.')
         });
         settingsPage.add(indicatorGroup);
 
         const indicatorRow = new Adw.ActionRow({
-            title: 'Show Icon in Top Bar'
+            title: _('Show Icon in Top Bar')
         });
         const indicatorSwitch = new Gtk.Switch({ valign: Gtk.Align.CENTER });
         settings.bind('show-indicator', indicatorSwitch, 'active', Gio.SettingsBindFlags.DEFAULT);
         indicatorRow.add_suffix(indicatorSwitch);
         indicatorGroup.add(indicatorRow);
 
+        const windowMenuGroup = new Adw.PreferencesGroup({
+            title: _('Window Menu'),
+            description: _('Quickly manage rules from a window’s title-bar right-click menu.')
+        });
+        settingsPage.add(windowMenuGroup);
+
+        const windowMenuRow = new Adw.ActionRow({
+            title: _('Show “Deja Window” in Window Menu')
+        });
+        const windowMenuSwitch = new Gtk.Switch({ valign: Gtk.Align.CENTER });
+        settings.bind('show-window-menu', windowMenuSwitch, 'active', Gio.SettingsBindFlags.DEFAULT);
+        windowMenuRow.add_suffix(windowMenuSwitch);
+        windowMenuGroup.add(windowMenuRow);
+
         // -- Restore All Section --
         // One action, three entry points: this button, the top bar indicator's
         // menu and the shortcut below. The button goes through the
         // restore-all-request key since prefs runs in its own process.
         const restoreAllGroup = new Adw.PreferencesGroup({
-            title: 'Restore All Windows',
-            description: 'Put every managed window that is open back to its saved layout, for when temporary moves and resizes have piled up.'
+            title: _('Restore All Windows'),
+            description: _('Put every managed window that is open back to its saved layout, for when temporary moves and resizes have piled up.')
         });
         settingsPage.add(restoreAllGroup);
 
         const restoreAllRow = new Adw.ActionRow({
-            title: 'Restore All Windows Now',
-            subtitle: 'Also available from the top bar icon menu'
+            title: _('Restore All Windows Now'),
+            subtitle: _('Also available from the top bar icon menu')
         });
         const restoreAllButton = new Gtk.Button({
-            label: 'Restore',
+            label: _('Restore'),
             valign: Gtk.Align.CENTER
         });
         settings.bind('functionality-enabled', restoreAllButton, 'sensitive', Gio.SettingsBindFlags.GET);
@@ -200,19 +218,19 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         // (Ctrl, Alt, or Super) so bare keys cannot hijack normal typing.
         const ShortcutLabel = Adw.ShortcutLabel || Gtk.ShortcutLabel;
         const shortcutRow = new Adw.ActionRow({
-            title: 'Keyboard Shortcut',
-            subtitle: 'Click to set a key combination (disabled by default)',
+            title: _('Keyboard Shortcut'),
+            subtitle: _('Click to set a key combination (disabled by default)'),
             activatable: true
         });
         const shortcutLabel = new ShortcutLabel({
-            disabled_text: 'Disabled',
+            disabled_text: _('Disabled'),
             valign: Gtk.Align.CENTER
         });
         const clearShortcutButton = new Gtk.Button({
             icon_name: 'edit-clear-symbolic',
             valign: Gtk.Align.CENTER,
             css_classes: ['flat'],
-            tooltip_text: 'Disable Shortcut'
+            tooltip_text: _('Disable Shortcut')
         });
         clearShortcutButton.connect('clicked', () => {
             settings.set_strv('restore-all-shortcut', []);
@@ -238,12 +256,12 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
 
         const showShortcutDialog = () => {
             const dialog = new Adw.Dialog({
-                title: 'Set Shortcut',
+                title: _('Set Shortcut'),
                 content_width: 380
             });
 
             const headerBar = new Adw.HeaderBar({ show_end_title_buttons: false });
-            const cancelButton = new Gtk.Button({ label: 'Cancel' });
+            const cancelButton = new Gtk.Button({ label: _('Cancel') });
             cancelButton.connect('clicked', () => dialog.close());
             headerBar.pack_start(cancelButton);
 
@@ -260,12 +278,12 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             });
 
             const heading = new Gtk.Label({
-                label: 'Press a new shortcut',
+                label: _('Press a new shortcut'),
                 css_classes: ['title-3'],
                 justify: Gtk.Justification.CENTER
             });
             const hint = new Gtk.Label({
-                label: 'Include Ctrl, Alt, or Super.\nPress Esc to cancel or Backspace to disable.',
+                label: _('Include Ctrl, Alt, or Super.\nPress Esc to cancel or Backspace to disable.'),
                 css_classes: ['dim-label'],
                 justify: Gtk.Justification.CENTER,
                 wrap: true
@@ -303,7 +321,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
 
                 const hasRequiredMod = Boolean(mask & REQUIRED_SHORTCUT_MODS);
                 if (!hasRequiredMod || !Gtk.accelerator_valid(keyval, mask)) {
-                    errorLabel.label = 'Include Ctrl, Alt, or Super so normal typing is not captured.';
+                    errorLabel.label = _('Include Ctrl, Alt, or Super so normal typing is not captured.');
                     errorLabel.visible = true;
                     return Gdk.EVENT_STOP;
                 }
@@ -311,7 +329,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 const accel = Gtk.accelerator_name(keyval, mask);
                 const [ok, parsedKey, parsedMods] = Gtk.accelerator_parse(accel);
                 if (!ok || parsedKey === 0 || (parsedMods & REQUIRED_SHORTCUT_MODS) === 0) {
-                    errorLabel.label = 'That key combination cannot be used as a global shortcut.';
+                    errorLabel.label = _('That key combination cannot be used as a global shortcut.');
                     errorLabel.visible = true;
                     return Gdk.EVENT_STOP;
                 }
@@ -341,36 +359,36 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         const backupGroup = new Adw.PreferencesGroup({
             // Escaped: Adw.PreferencesGroup titles are parsed as Pango markup,
             // and a bare ampersand makes the whole title fail to render.
-            title: 'Backup &amp; Restore',
-            description: 'Export your application rules and Global Defaults to a file, or import them back.'
+            title: GLib.markup_escape_text(_('Backup & Restore'), -1),
+            description: _('Export your application rules and Global Defaults to a file, or import them back.')
         });
         settingsPage.add(backupGroup);
 
         const backupRow = new Adw.ActionRow({
-            title: 'Configuration File'
+            title: _('Configuration File')
         });
         backupGroup.add(backupRow);
 
         const exportButton = new Gtk.Button({
-            label: 'Export…',
+            label: _('Export…'),
             valign: Gtk.Align.CENTER
         });
         backupRow.add_suffix(exportButton);
 
         const importButton = new Gtk.Button({
-            label: 'Import…',
+            label: _('Import…'),
             valign: Gtk.Align.CENTER
         });
         backupRow.add_suffix(importButton);
 
         const showBackupError = (message) => {
             const dialog = new Adw.MessageDialog({
-                heading: 'Import Failed',
+                heading: _('Import Failed'),
                 body: message,
                 transient_for: window,
                 modal: true
             });
-            dialog.add_response('ok', 'OK');
+            dialog.add_response('ok', _('OK'));
             dialog.present();
         };
 
@@ -383,7 +401,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             };
 
             const dialog = new Gtk.FileDialog({
-                title: 'Export Configuration',
+                title: _('Export Configuration'),
                 initial_name: 'deja-window-backup.json'
             });
             dialog.save(window, null, (_dlg, result) => {
@@ -401,7 +419,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         });
 
         importButton.connect('clicked', () => {
-            const dialog = new Gtk.FileDialog({ title: 'Import Configuration' });
+            const dialog = new Gtk.FileDialog({ title: _('Import Configuration') });
             const filter = new Gtk.FileFilter();
             filter.add_pattern('*.json');
             dialog.set_default_filter(filter);
@@ -422,7 +440,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                     if (!ok) throw new Error('Could not read file');
                     data = JSON.parse(new TextDecoder().decode(bytes));
                 } catch (e) {
-                    showBackupError('The selected file is not a valid Deja Window backup.');
+                    showBackupError(_('The selected file is not a valid Deja Window backup.'));
                     return;
                 }
 
@@ -430,36 +448,40 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 const importedDefaults = data.window_global_defaults && typeof data.window_global_defaults === 'object'
                     ? data.window_global_defaults : null;
                 if (!importedConfigs && !importedDefaults) {
-                    showBackupError('The selected file does not contain any application rules or Global Defaults.');
+                    showBackupError(_('The selected file does not contain any application rules or Global Defaults.'));
                     return;
                 }
 
                 // One dialog covers both choices: how to handle app rules
                 // (merge vs replace) and whether to also import Global Defaults.
                 const confirm = new Adw.MessageDialog({
-                    heading: 'Import Configuration',
+                    heading: _('Import Configuration'),
                     body: importedConfigs
-                        ? `The file contains ${importedConfigs.length} application rule(s).`
-                        : 'The file contains no application rules.',
+                        ? ngettext(
+                            'The file contains %d application rule.',
+                            'The file contains %d application rules.',
+                            importedConfigs.length
+                        ).replace('%d', String(importedConfigs.length))
+                        : _('The file contains no application rules.'),
                     transient_for: window,
                     modal: true
                 });
 
                 const defaultsCheck = new Gtk.CheckButton({
-                    label: 'Also import Global Defaults (replaces the current ones)',
+                    label: _('Also import Global Defaults (replaces the current ones)'),
                     active: !!importedDefaults,
                     sensitive: !!importedDefaults
                 });
                 confirm.set_extra_child(defaultsCheck);
 
-                confirm.add_response('cancel', 'Cancel');
+                confirm.add_response('cancel', _('Cancel'));
                 if (importedConfigs) {
-                    confirm.add_response('merge', 'Add to Existing Rules');
-                    confirm.add_response('replace', 'Replace Existing Rules');
+                    confirm.add_response('merge', _('Add to Existing Rules'));
+                    confirm.add_response('replace', _('Replace Existing Rules'));
                     confirm.set_response_appearance('replace', Adw.ResponseAppearance.DESTRUCTIVE);
                     confirm.set_default_response('merge');
                 } else {
-                    confirm.add_response('merge', 'Import');
+                    confirm.add_response('merge', _('Import'));
                     confirm.set_default_response('merge');
                 }
                 confirm.set_close_response('cancel');
@@ -510,7 +532,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             if (items.length === 0) return;
 
             const dialog = new Adw.Dialog({
-                title: 'Select a Known App',
+                title: _('Select a Known App'),
                 content_width: 380,
                 content_height: 480
             });
@@ -519,7 +541,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             toolbarView.add_top_bar(new Adw.HeaderBar({ show_end_title_buttons: false }));
 
             const searchEntry = new Gtk.SearchEntry({
-                placeholder_text: 'Search…',
+                placeholder_text: _('Search…'),
                 margin_start: 12, margin_end: 12, margin_top: 6, margin_bottom: 6
             });
 
@@ -618,17 +640,17 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             // It also avoids the combo's popup, whose pointer grab swallowed the
             // first click on the pattern row's buttons when the mode had just
             // been changed — the click only dismissed the closing popup.
-            const modeRow = new Adw.ActionRow({ title: 'Match By' });
+            const modeRow = new Adw.ActionRow({ title: _('Match By') });
             const modeBox = new Gtk.Box({
                 valign: Gtk.Align.CENTER,
                 css_classes: ['linked']
             });
             const classToggle = new Gtk.ToggleButton({
-                label: 'WM_CLASS',
+                label: _('WM_CLASS'),
                 active: mode !== 'title'
             });
             const titleToggle = new Gtk.ToggleButton({
-                label: 'Window Title',
+                label: _('Window Title'),
                 group: classToggle,
                 active: mode === 'title'
             });
@@ -638,8 +660,8 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             targetGroup.add(modeRow);
 
             const regexRow = new Adw.ActionRow({
-                title: 'Regular Expression',
-                subtitle: 'Treat the pattern as a regex, e.g. "^DevTools.*"'
+                title: _('Regular Expression'),
+                subtitle: _('Treat the pattern as a regex, e.g. "^DevTools.*"')
             });
             const regexSwitch = new Gtk.Switch({
                 active: !!isRegex,
@@ -648,10 +670,10 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             regexRow.add_suffix(regexSwitch);
             targetGroup.add(regexRow);
 
-            const patternRow = new Adw.ActionRow({ title: 'Pattern' });
+            const patternRow = new Adw.ActionRow({ title: _('Pattern') });
             const patternEntry = new Gtk.Entry({
                 text: pattern,
-                placeholder_text: 'WM_CLASS or Title',
+                placeholder_text: _('WM_CLASS or Title'),
                 hexpand: true,
                 valign: Gtk.Align.CENTER
             });
@@ -663,7 +685,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 const pickButton = new Gtk.Button({
                     icon_name: 'view-list-symbolic',
                     valign: Gtk.Align.CENTER,
-                    tooltip_text: 'Pick a known app'
+                    tooltip_text: _('Pick a known app')
                 });
                 // Shows WM_CLASSes or window titles, following the mode picked
                 // in the row above.
@@ -694,7 +716,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             icon_name: 'list-add-symbolic',
             valign: Gtk.Align.CENTER,
             css_classes: ['suggested-action'],
-            tooltip_text: 'Add this rule'
+            tooltip_text: _('Add this rule')
         });
         addMatching.patternRow.add_suffix(addButton);
 
@@ -748,7 +770,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         // subtitle and the greying of dependent options in sync.
         const buildRestoreSection = (values, onChange) => {
             const expander = new Adw.ExpanderRow({
-                title: 'Restore',
+                title: _('Restore'),
                 subtitle: restoreSummary(values),
             });
 
@@ -770,7 +792,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 let optionRow;
                 switches[option.key] = makeSwitchRow(
                     r => { optionRow = r; expander.add_row(r); },
-                    option.label, option.subtitle || null, initial,
+                    _(option.label), option.subtitle ? _(option.subtitle) : null, initial,
                     value => {
                         values[option.key] = value;
                         onChange(option.key, value);
@@ -814,25 +836,25 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         // new key, and the new identity must stay unique. Returns null on
         // success, or a reason string for the caller to report.
         const updateConfigMatching = (oldPattern, oldMode, newPattern, newMode, newIsRegex) => {
-            if (!newPattern) return 'The pattern cannot be empty';
+            if (!newPattern) return _('The pattern cannot be empty');
 
             if (newIsRegex) {
                 try {
                     new RegExp(newPattern);
                 } catch (e) {
-                    return `Invalid regular expression: ${e.message}`;
+                    return _('Invalid regular expression: %s').replace('%s', e.message);
                 }
             }
 
             const configs = getConfigs();
             const config = configs.find(c =>
                 c.wm_class === oldPattern && (c.match_mode || 'wm_class') === oldMode);
-            if (!config) return 'This rule no longer exists';
+            if (!config) return _('This rule no longer exists');
 
             const identityChanged = newPattern !== oldPattern || newMode !== oldMode;
             if (identityChanged && configs.some(c => c !== config &&
                 c.wm_class === newPattern && (c.match_mode || 'wm_class') === newMode)) {
-                return 'Another rule already matches that';
+                return _('Another rule already matches that');
             }
 
             config.wm_class = newPattern;
@@ -883,14 +905,14 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 try {
                     new RegExp(wmClass);
                 } catch (e) {
-                    return `Invalid regular expression: ${e.message}`;
+                    return _('Invalid regular expression: %s').replace('%s', e.message);
                 }
             }
 
             const configs = getConfigs();
             // Check uniqueness based on both value and mode
             if (configs.find(c => c.wm_class === wmClass && (c.match_mode || 'wm_class') === matchMode)) {
-                return 'A rule already matches that';
+                return _('A rule already matches that');
             }
             configs.push({
                 wm_class: wmClass, // Acts as the pattern/value
@@ -963,7 +985,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             captureTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2000, () => {
                 captureTimeoutId = 0;
                 settings.set_string('capture-state-request', '');
-                showToast('Deja Window is not running, so the current window state could not be read.');
+                showToast(_('Deja Window is not running, so the current window state could not be read.'));
                 return GLib.SOURCE_REMOVE;
             });
         };
@@ -985,13 +1007,13 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             settings.set_string('capture-state-request', '');
 
             if (reply.status !== 'saved') {
-                showToast(reply.status === 'no-window'
-                    ? `No open window matches “${reply.wm_class}”.`
-                    : `No rule found for “${reply.wm_class}”.`);
+                showToast((reply.status === 'no-window'
+                    ? _('No open window matches “%s”.')
+                    : _('No rule found for “%s”.')).replace('%s', reply.wm_class));
                 return;
             }
 
-            showToast(`Current window state saved for “${reply.wm_class}”.`);
+            showToast(_('Current window state saved for “%s”.').replace('%s', reply.wm_class));
         };
 
         // A request left over from a previous session would make the next
@@ -1003,8 +1025,8 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         // One-line description of what a rule matches, shown on its "Matching" row.
         const matchSummary = (config) => {
             const parts = [config.wm_class,
-                (config.match_mode === 'title') ? 'Window Title' : 'Window Class'];
-            if (config.is_regex) parts.push('Regex');
+                (config.match_mode === 'title') ? _('Window Title') : _('Window Class')];
+            if (config.is_regex) parts.push(_('Regex'));
             return parts.join('  ·  ');
         };
 
@@ -1022,11 +1044,11 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             const oldPattern = config.wm_class;
             const oldMode = config.match_mode || 'wm_class';
 
-            const dialog = new Adw.Dialog({ title: 'Edit Matching', content_width: 460 });
+            const dialog = new Adw.Dialog({ title: _('Edit Matching'), content_width: 460 });
 
             const headerBar = new Adw.HeaderBar({ show_end_title_buttons: false });
-            const cancelButton = new Gtk.Button({ label: 'Cancel' });
-            const saveButton = new Gtk.Button({ label: 'Save', css_classes: ['suggested-action'] });
+            const cancelButton = new Gtk.Button({ label: _('Cancel') });
+            const saveButton = new Gtk.Button({ label: _('Save'), css_classes: ['suggested-action'] });
             headerBar.pack_start(cancelButton);
             headerBar.pack_end(saveButton);
 
@@ -1074,7 +1096,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
 
         // -- List Section --
         const listGroup = new Adw.PreferencesGroup({
-            title: 'Managed Windows'
+            title: _('Managed Windows')
         });
         page.add(listGroup);
 
@@ -1092,13 +1114,13 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             configs.forEach(config => {
                 let title = config.wm_class;
                 if (config.match_mode === 'title') {
-                    title += ' (Title)';
+                    title += ` (${_('Title')})`;
                 } else {
-                    title += ' (Class)';
+                    title += ` (${_('Class')})`;
                 }
 
                 if (config.is_regex) {
-                    title += ' [Regex]';
+                    title += ` [${_('Regex')}]`;
                 }
 
                 const isExpanded = expandedStates[title] ||
@@ -1136,13 +1158,13 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 // detailRows on purpose: like the delete button, it stays usable
                 // while the rule is switched off.
                 const matchRow = new Adw.ActionRow({
-                    title: 'Matching',
+                    title: _('Matching'),
                     subtitle: matchSummary(config)
                 });
                 const editMatchButton = new Gtk.Button({
                     icon_name: 'document-edit-symbolic',
                     valign: Gtk.Align.CENTER,
-                    tooltip_text: 'Change what this rule matches'
+                    tooltip_text: _('Change what this rule matches')
                 });
                 editMatchButton.connect('clicked', () => showMatchDialog(config));
                 matchRow.add_suffix(editMatchButton);
@@ -1164,7 +1186,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 const captureButton = new Gtk.Button({
                     icon_name: 'document-save-symbolic',
                     valign: Gtk.Align.CENTER,
-                    tooltip_text: 'Save the current window position/size as the fixed state (requires Locked)'
+                    tooltip_text: _('Save the current window position/size as the fixed state (requires Locked)')
                 });
                 captureButton.connect('clicked', () => requestCapture(config.wm_class, config.match_mode));
 
@@ -1173,7 +1195,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 row.add_row(restoreSection);
                 detailRows.push(restoreSection);
 
-                const lockedSwitch = addAppRow('Locked', 'Freeze the saved state: window changes are no longer recorded',
+                const lockedSwitch = addAppRow(_('Locked'), _('Freeze the saved state: window changes are no longer recorded'),
                     'locked', config.locked || false, captureButton);
 
                 // Only offered while the rule is locked: without the lock the very
@@ -1192,7 +1214,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
 
                 // Delete Button
                 const deleteRow = new Adw.ActionRow({
-                    title: 'Remove Configuration'
+                    title: _('Remove Configuration')
                 });
                 const deleteBtn = new Gtk.Button({
                     icon_name: 'user-trash-symbolic',
@@ -1318,34 +1340,34 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
         // here the way it is on the Applications tab instead of silently doing
         // nothing.
         const addExcluded = (wmClass, isRegex = false, matchMode = 'wm_class') => {
-            if (!wmClass) return 'The pattern cannot be empty';
+            if (!wmClass) return _('The pattern cannot be empty');
 
             if (isRegex) {
                 try {
                     new RegExp(wmClass);
                 } catch (e) {
-                    return `Invalid regular expression: ${e.message}`;
+                    return _('Invalid regular expression: %s').replace('%s', e.message);
                 }
             }
 
             const defaults = getGlobalDefaults();
             const apps = getExcludedApps(defaults);
             if (apps.some(a => a.wm_class === wmClass && (a.match_mode || 'wm_class') === matchMode && !!a.is_regex === !!isRegex))
-                return 'That app is already excluded';
+                return _('That app is already excluded');
             apps.push({ wm_class: wmClass, match_mode: matchMode, is_regex: isRegex });
             saveExcludedApps(defaults, apps);
             return null;
         };
 
         const globalDefaultsGroup = new Adw.PreferencesGroup({
-            title: 'Global Defaults',
-            description: 'Applied automatically to every normal window with no rule above. A rule above always takes priority.'
+            title: _('Global Defaults'),
+            description: _('Applied automatically to every normal window with no rule above. A rule above always takes priority.')
         });
         defaultsPage.add(globalDefaultsGroup);
 
         const excludeGroup = new Adw.PreferencesGroup({
-            title: 'Excluded Apps',
-            description: 'These apps are never managed by Global Defaults, even when enabled.'
+            title: _('Excluded Apps'),
+            description: _('These apps are never managed by Global Defaults, even when enabled.')
         });
         defaultsPage.add(excludeGroup);
 
@@ -1358,7 +1380,7 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             icon_name: 'list-add-symbolic',
             valign: Gtk.Align.CENTER,
             css_classes: ['suggested-action'],
-            tooltip_text: 'Add this exclusion'
+            tooltip_text: _('Add this exclusion')
         });
         excludeMatching.patternRow.add_suffix(excludeAddButton);
 
@@ -1403,8 +1425,8 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             // the risk model for every installed app at once, not just one the
             // user has already tested via an explicit per-app rule.
             const enabledRow = new Adw.ActionRow({
-                title: 'Enabled',
-                subtitle: 'Manage every normal window that has no rule above (experimental)'
+                title: _('Enabled'),
+                subtitle: _('Manage every normal window that has no rule above (experimental)')
             });
             const enabledSwitch = new Gtk.Switch({ active: defaults.enabled, valign: Gtk.Align.CENTER });
             let suppressToggle = false;
@@ -1419,13 +1441,13 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
                 }
 
                 const dialog = new Adw.MessageDialog({
-                    heading: 'Enable Global Defaults?',
-                    body: 'This will manage every normal window of every application that doesn’t already have its own rule above. It is an experimental feature. Some apps may not handle programmatic resizing or repositioning well and could become unstable. You can add misbehaving apps to the exclude list below at any time.',
+                    heading: _('Enable Global Defaults?'),
+                    body: _('This will manage every normal window of every application that doesn’t already have its own rule above. It is an experimental feature. Some apps may not handle programmatic resizing or repositioning well and could become unstable. You can add misbehaving apps to the exclude list below at any time.'),
                     transient_for: window,
                     modal: true
                 });
-                dialog.add_response('cancel', 'Cancel');
-                dialog.add_response('enable', 'Enable');
+                dialog.add_response('cancel', _('Cancel'));
+                dialog.add_response('enable', _('Enable'));
                 dialog.set_response_appearance('enable', Adw.ResponseAppearance.SUGGESTED);
                 dialog.set_default_response('cancel');
                 dialog.set_close_response('cancel');
@@ -1454,8 +1476,8 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
 
             getExcludedApps(defaults).forEach(rule => {
                 let title = rule.wm_class;
-                title += (rule.match_mode === 'title') ? ' (Title)' : ' (Class)';
-                if (rule.is_regex) title += ' [Regex]';
+                title += (rule.match_mode === 'title') ? ` (${_('Title')})` : ` (${_('Class')})`;
+                if (rule.is_regex) title += ` [${_('Regex')}]`;
 
                 const excludedRow = new Adw.ActionRow({ title: title });
                 const removeBtn = new Gtk.Button({
