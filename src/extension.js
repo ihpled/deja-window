@@ -338,6 +338,7 @@ export default class DejaWindowExtension extends Extension {
         // Puts every managed window back where its rule says, for layouts that
         // drifted through temporary moves and resizes. Same as the shortcut.
         const restoreAllItem = new PopupMenu.PopupMenuItem('Restore All Windows Now');
+        restoreAllItem.setSensitive(this._functionalityEnabled);
         restoreAllItem.connect('activate', () => this.restoreAllWindows());
         indicator.menu.addMenuItem(restoreAllItem);
 
@@ -351,7 +352,9 @@ export default class DejaWindowExtension extends Extension {
             this._settings.set_boolean('functionality-enabled', state);
         });
         this._settings.connectObject('changed::functionality-enabled', () => {
-            enabledItem.setToggleState(this._settings.get_boolean('functionality-enabled'));
+            const enabled = this._settings.get_boolean('functionality-enabled');
+            enabledItem.setToggleState(enabled);
+            restoreAllItem.setSensitive(enabled);
         }, indicator);
         indicator.menu.addMenuItem(enabledItem);
 
@@ -708,27 +711,46 @@ export default class DejaWindowExtension extends Extension {
     }
 
     // Re-applies the saved layout of every managed window that is open right
-    // now, as if each had just been opened: restore normally runs once per
-    // window (guarded by isRestoreApplied), so the guard is reset first.
-    // Windows whose rule has no saved state yet are centered, as on open.
+    // now and has a saved state for the current monitor layout. Windows without
+    // a saved state (or still opening) are left untouched, and automatic
+    // workspace switching is suppressed so a bulk restore never jumps desktops.
     // Triggered by the indicator menu, the restore-all-shortcut keybinding and
-    // the restore-all-request key (prefs.js). Returns how many were restored.
+    // the restore-all-request key (prefs.js). Returns how many were scheduled.
     restoreAllWindows() {
         if (!this._functionalityEnabled) return 0;
 
+        let savedStates = {};
+        try {
+            savedStates = JSON.parse(this._settings.get_string('window-app-states')) || {};
+        } catch (e) {
+            console.error('[DejaWindow] Error reading window-app-states:', e);
+            return 0;
+        }
+
+        const monitorInfo = this._getMonitorInfo();
         let count = 0;
         for (const [window, handle] of this._handles) {
             if (!window || !window.get_workspace()) continue;
             if (!this._isValidManagedWindow(window)) continue;
 
+            // Leave windows that haven't finished their initial open/restore yet.
+            if (!handle.isRestoreApplied || handle.restoreIdleId) continue;
+
             const effective = this._getEffectiveConfig(window);
             if (!effective) continue;
 
-            // A restore already scheduled (window still opening) will run anyway.
-            if (handle.restoreIdleId) continue;
+            // Skip windows with no saved state for the current monitor layout so
+            // a bulk restore never unexpectedly centers unsaved windows.
+            if (!this._resolveStateForLayout(savedStates[effective.identity], monitorInfo)) continue;
 
-            handle.isRestoreApplied = false;
-            this._applySavedState(window, effective.identity, effective.config);
+            // Drop any pending debounced save so a recent temporary move cannot
+            // overwrite the saved state before the bulk restore runs.
+            if (handle.timeoutId) {
+                GLib.source_remove(handle.timeoutId);
+                handle.timeoutId = 0;
+            }
+
+            this._applySavedState(window, effective.identity, effective.config, { isBulkRestore: true });
             count++;
         }
 
@@ -1080,11 +1102,16 @@ export default class DejaWindowExtension extends Extension {
     }
 
     // Applies the saved size and/or position, or falls back to centering if position is invalid/not requested.
-    _applySavedState(window, identity, config) {
+    // When isBulkRestore is true (on-demand Restore All), already-managed windows are re-applied without
+    // resetting isRestoreApplied (so unmapped actors on inactive workspaces or minimized windows are still
+    // restored and can never get stuck with saving disabled), unsaved windows are skipped instead of
+    // centered, and switch_to_workspace is suppressed.
+    _applySavedState(window, identity, config, { isBulkRestore = false } = {}) {
         const handle = this._handles.get(window);
         // A restore already applied — or already scheduled, since several signals can
         // trigger one before the idle runs — needs no second source.
-        if (!handle || handle.isRestoreApplied || handle.restoreIdleId) return;
+        if (!handle || handle.restoreIdleId) return;
+        if (!isBulkRestore && handle.isRestoreApplied) return;
 
         // Use idle_add LOW PRIORITY to ensure we run after any pending internal Mutter layout logic.
         // This is not a delay (time-based), but a priority-based scheduling. The id lives on the
@@ -1094,7 +1121,7 @@ export default class DejaWindowExtension extends Extension {
         handle.restoreIdleId = GLib.idle_add(GLib.PRIORITY_LOW, () => {
             handle.restoreIdleId = 0;
 
-            if (handle.isRestoreApplied) return GLib.SOURCE_REMOVE;
+            if (!isBulkRestore && handle.isRestoreApplied) return GLib.SOURCE_REMOVE;
 
             // Check if the window still exists
             if (!window.get_workspace()) return GLib.SOURCE_REMOVE;
@@ -1102,9 +1129,11 @@ export default class DejaWindowExtension extends Extension {
             // Final Safety Check: Avoid Override Redirect windows
             if (window.is_override_redirect()) return GLib.SOURCE_REMOVE;
 
-            // Double check actor mapping just to be absolutely sure
+            // Double check actor mapping on initial open; on bulk restore, windows on
+            // inactive workspaces or minimized have actor.mapped === false but are still
+            // live managed windows that should be restored.
             const actor = window.get_compositor_private();
-            if (!actor || !actor.mapped) {
+            if (!actor || (!isBulkRestore && !actor.mapped)) {
                 debug(`[DejaWindow] Window ${identity} actor not ready in idle, skipping...`);
                 return GLib.SOURCE_REMOVE;
             }
@@ -1118,7 +1147,7 @@ export default class DejaWindowExtension extends Extension {
                 config.restore_workspace || config.restore_minimized || config.restore_above || config.restore_sticky;
 
             if (!needsRestore) {
-                this._centerWindow(window);
+                if (!isBulkRestore) this._centerWindow(window);
                 return GLib.SOURCE_REMOVE;
             }
 
@@ -1133,6 +1162,8 @@ export default class DejaWindowExtension extends Extension {
             // Get saved state for this window in the current monitor configuration
             const monitorInfo = this._getMonitorInfo();
             const resolved = this._resolveStateForLayout(savedStates[identity], monitorInfo);
+            if (isBulkRestore && !resolved) return GLib.SOURCE_REMOVE;
+
             const state = resolved ? resolved.state : {};
             const isLegacy = resolved ? resolved.isLegacy : false;
             const allowLegacyPosition = resolved ? resolved.allowLegacyPosition : false;
@@ -1145,7 +1176,9 @@ export default class DejaWindowExtension extends Extension {
             let targetH = rect.height;
 
             // Restore size if requested and available
-            if (config.restore_size && state.width && state.height && state.width > 50 && state.height > 50) {
+            const hasSavedSize = Boolean(config.restore_size && state.width && state.height &&
+                state.width > 50 && state.height > 50);
+            if (hasSavedSize) {
                 targetW = state.width;
                 targetH = state.height;
             }
@@ -1175,8 +1208,9 @@ export default class DejaWindowExtension extends Extension {
             }
 
             // Retrieve target position
-            let targetX = rect.x;
-            let targetY = rect.y;
+            const currentRect = window.get_frame_rect();
+            let targetX = currentRect.x;
+            let targetY = currentRect.y;
             const monitorIndex = window.get_monitor();
             const workspace = window.get_workspace();
             if (!workspace) return GLib.SOURCE_REMOVE;
@@ -1184,9 +1218,12 @@ export default class DejaWindowExtension extends Extension {
             const workArea = workspace.get_work_area_for_monitor(monitorIndex);
             if (!workArea) return GLib.SOURCE_REMOVE;
 
-            // Default to centered position as fallback
-            targetX = Math.round(workArea.x + (workArea.width - targetW) / 2);
-            targetY = Math.round(workArea.y + (workArea.height - targetH) / 2);
+            // Default to centered position as fallback on initial open; on bulk restore,
+            // keep the current position when there is no saved position to apply.
+            if (!isBulkRestore) {
+                targetX = Math.round(workArea.x + (workArea.width - targetW) / 2);
+                targetY = Math.round(workArea.y + (workArea.height - targetH) / 2);
+            }
 
             // Restore position if requested and valid (work-area-relative for per-layout states,
             // absolute only for unambiguous single-monitor legacy states).
@@ -1200,13 +1237,14 @@ export default class DejaWindowExtension extends Extension {
                 savedY = state.y;
             }
 
-            if (config.restore_pos && savedX !== undefined && savedY !== undefined &&
-                this._isPointInWorkArea(savedX, savedY, workArea)) {
+            const hasValidSavedPos = Boolean(config.restore_pos && savedX !== undefined && savedY !== undefined &&
+                this._isPointInWorkArea(savedX, savedY, workArea));
+            if (hasValidSavedPos) {
                 targetX = savedX;
                 targetY = savedY;
             }
 
-            if (config.avoid_overlap !== false) {
+            if (config.avoid_overlap !== false && (!isBulkRestore || hasValidSavedPos)) {
                 // Avoid overlapping with existing windows of the same class
                 [targetX, targetY] = this._findFreePosition(workspace, window, identity, targetX, targetY);
 
@@ -1220,12 +1258,14 @@ export default class DejaWindowExtension extends Extension {
             debug(`[DejaWindow] Applying State for ${identity}: ${targetW}x${targetH} @ ${targetX},${targetY}`);
 
             const isMaximized = window.maximized_horizontally || window.maximized_vertically;
+            const needsGeometryUpdate = !isBulkRestore || hasValidSavedPos || hasSavedSize ||
+                (isMaximized && config.restore_maximized && !state.maximized);
 
             // If the window is already maximized and we are NOT configured to restore maximized state,
             // we should not interfere (do not unmaximize, do not apply geometry).
             // If we ARE configured to restore maximized state, we proceed to unmaximize and apply geometry
             // so that the "underlying" normal state is correct.
-            if (!isMaximized || config.restore_maximized) {
+            if (needsGeometryUpdate && (!isMaximized || config.restore_maximized)) {
                 if (isMaximized) {
                     this._unmaximizeWindow(window);
                 }
@@ -1239,8 +1279,9 @@ export default class DejaWindowExtension extends Extension {
                 if (ws) {
                     if (ws !== window.get_workspace()) window.change_workspace(ws);
 
-                    // Switch to desktop if configured
-                    if (config.switch_to_workspace && ws !== global.workspace_manager.get_active_workspace()) {
+                    // Switch to desktop if configured (suppressed on bulk restore so restoring
+                    // windows across multiple workspaces never jumps the active desktop)
+                    if (!isBulkRestore && config.switch_to_workspace && ws !== global.workspace_manager.get_active_workspace()) {
                         const h = this._handles.get(window);
                         if (h) {
                             // Clear any pending timeout

@@ -187,34 +187,151 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             label: 'Restore',
             valign: Gtk.Align.CENTER
         });
+        settings.bind('functionality-enabled', restoreAllButton, 'sensitive', Gio.SettingsBindFlags.GET);
         restoreAllButton.connect('clicked', () => {
             settings.set_string('restore-all-request', String(Date.now()));
         });
         restoreAllRow.add_suffix(restoreAllButton);
         restoreAllGroup.add(restoreAllRow);
 
-        // Accelerator typed as GTK spells it (e.g. <Control><Alt>r). Validated
-        // with Gtk.accelerator_parse before it's saved; empty disables the shortcut.
-        const shortcutRow = new Adw.EntryRow({
-            title: 'Shortcut',
-            show_apply_button: true,
-            text: settings.get_strv('restore-all-shortcut')[0] || ''
+        // Native shortcut capture row: displays the bound keycaps via
+        // Adw.ShortcutLabel (falling back to Gtk.ShortcutLabel on GNOME 46–48)
+        // and opens a modal key-capture dialog requiring a real modifier
+        // (Ctrl, Alt, or Super) so bare keys cannot hijack normal typing.
+        const ShortcutLabel = Adw.ShortcutLabel || Gtk.ShortcutLabel;
+        const shortcutRow = new Adw.ActionRow({
+            title: 'Keyboard Shortcut',
+            subtitle: 'Click to set a key combination (disabled by default)',
+            activatable: true
         });
-        shortcutRow.connect('apply', () => {
-            const text = shortcutRow.get_text().trim();
-            if (!text) {
-                settings.set_strv('restore-all-shortcut', []);
-                return;
-            }
-            const [ok, key] = Gtk.accelerator_parse(text);
-            if (!ok || key === 0) {
-                shortcutRow.add_css_class('error');
-                return;
-            }
-            shortcutRow.remove_css_class('error');
-            settings.set_strv('restore-all-shortcut', [text]);
+        const shortcutLabel = new ShortcutLabel({
+            disabled_text: 'Disabled',
+            valign: Gtk.Align.CENTER
         });
+        const clearShortcutButton = new Gtk.Button({
+            icon_name: 'edit-clear-symbolic',
+            valign: Gtk.Align.CENTER,
+            css_classes: ['flat'],
+            tooltip_text: 'Disable Shortcut'
+        });
+        clearShortcutButton.connect('clicked', () => {
+            settings.set_strv('restore-all-shortcut', []);
+        });
+        shortcutRow.add_suffix(shortcutLabel);
+        shortcutRow.add_suffix(clearShortcutButton);
         restoreAllGroup.add(shortcutRow);
+
+        const syncShortcutRow = () => {
+            const accel = settings.get_strv('restore-all-shortcut')[0] || '';
+            shortcutLabel.accelerator = accel;
+            clearShortcutButton.visible = accel.length > 0;
+        };
+        syncShortcutRow();
+        let shortcutSignalId = settings.connect('changed::restore-all-shortcut', syncShortcutRow);
+
+        const REQUIRED_SHORTCUT_MODS =
+            Gdk.ModifierType.CONTROL_MASK |
+            Gdk.ModifierType.ALT_MASK |
+            Gdk.ModifierType.SUPER_MASK |
+            Gdk.ModifierType.HYPER_MASK |
+            Gdk.ModifierType.META_MASK;
+
+        const showShortcutDialog = () => {
+            const dialog = new Adw.Dialog({
+                title: 'Set Shortcut',
+                content_width: 380
+            });
+
+            const headerBar = new Adw.HeaderBar({ show_end_title_buttons: false });
+            const cancelButton = new Gtk.Button({ label: 'Cancel' });
+            cancelButton.connect('clicked', () => dialog.close());
+            headerBar.pack_start(cancelButton);
+
+            const contentBox = new Gtk.Box({
+                orientation: Gtk.Orientation.VERTICAL,
+                spacing: 12,
+                margin_top: 24,
+                margin_bottom: 24,
+                margin_start: 24,
+                margin_end: 24,
+                halign: Gtk.Align.CENTER,
+                valign: Gtk.Align.CENTER,
+                focusable: true
+            });
+
+            const heading = new Gtk.Label({
+                label: 'Press a new shortcut',
+                css_classes: ['title-3'],
+                justify: Gtk.Justification.CENTER
+            });
+            const hint = new Gtk.Label({
+                label: 'Include Ctrl, Alt, or Super.\nPress Esc to cancel or Backspace to disable.',
+                css_classes: ['dim-label'],
+                justify: Gtk.Justification.CENTER,
+                wrap: true
+            });
+            const errorLabel = new Gtk.Label({
+                label: '',
+                css_classes: ['error'],
+                justify: Gtk.Justification.CENTER,
+                wrap: true,
+                visible: false
+            });
+            contentBox.append(heading);
+            contentBox.append(hint);
+            contentBox.append(errorLabel);
+
+            const keyController = new Gtk.EventControllerKey({
+                propagation_phase: Gtk.PropagationPhase.CAPTURE
+            });
+            keyController.connect('key-pressed', (ctrl, keyval, _keycode, state) => {
+                if (ctrl.get_current_event()?.is_modifier()) {
+                    return Gdk.EVENT_STOP;
+                }
+
+                const mask = state & Gtk.accelerator_get_default_mod_mask();
+
+                if (mask === 0 && keyval === Gdk.KEY_Escape) {
+                    dialog.close();
+                    return Gdk.EVENT_STOP;
+                }
+                if (mask === 0 && keyval === Gdk.KEY_BackSpace) {
+                    settings.set_strv('restore-all-shortcut', []);
+                    dialog.close();
+                    return Gdk.EVENT_STOP;
+                }
+
+                const hasRequiredMod = Boolean(mask & REQUIRED_SHORTCUT_MODS);
+                if (!hasRequiredMod || !Gtk.accelerator_valid(keyval, mask)) {
+                    errorLabel.label = 'Include Ctrl, Alt, or Super so normal typing is not captured.';
+                    errorLabel.visible = true;
+                    return Gdk.EVENT_STOP;
+                }
+
+                const accel = Gtk.accelerator_name(keyval, mask);
+                const [ok, parsedKey, parsedMods] = Gtk.accelerator_parse(accel);
+                if (!ok || parsedKey === 0 || (parsedMods & REQUIRED_SHORTCUT_MODS) === 0) {
+                    errorLabel.label = 'That key combination cannot be used as a global shortcut.';
+                    errorLabel.visible = true;
+                    return Gdk.EVENT_STOP;
+                }
+
+                errorLabel.visible = false;
+                settings.set_strv('restore-all-shortcut', [accel]);
+                dialog.close();
+                return Gdk.EVENT_STOP;
+            });
+            dialog.add_controller(keyController);
+
+            const toolbarView = new Adw.ToolbarView();
+            toolbarView.add_top_bar(headerBar);
+            toolbarView.set_content(contentBox);
+            dialog.set_child(toolbarView);
+            dialog.focus_widget = contentBox;
+            dialog.present(window);
+        };
+
+        shortcutRow.connect('activated', showShortcutDialog);
 
         // -- Backup & Restore Section --
         // Exports/imports the user-defined rules (window-app-configs) and the
@@ -1379,6 +1496,10 @@ export default class DejaWindowPreferences extends ExtensionPreferences {
             if (captureSignalId) {
                 settings.disconnect(captureSignalId);
                 captureSignalId = null;
+            }
+            if (shortcutSignalId) {
+                settings.disconnect(shortcutSignalId);
+                shortcutSignalId = null;
             }
             cancelCaptureTimeout();
             Gtk.StyleContext.remove_provider_for_display(display, arrowFixProvider);
