@@ -3,6 +3,7 @@
 # Configuration
 UUID="deja-window@mcast.gnomext.com"
 INSTALL_DIR="$HOME/.local/share/gnome-shell/extensions/$UUID"
+UPDATES_DIR="$HOME/.local/share/gnome-shell/extension-updates/$UUID"
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 SRC_DIR="$PROJECT_ROOT/src"
@@ -50,6 +51,12 @@ else
     cp -r $FILES_TO_INSTALL "$INSTALL_DIR"
     mkdir -p "$INSTALL_DIR/icons"
     cp $ICON_FILES "$INSTALL_DIR/icons/"
+
+    # Drop any pending EGO update queued for the next login so it can't overwrite this local install
+    if [ -d "$UPDATES_DIR" ]; then
+        echo "🧹 Removing pending extension update in $UPDATES_DIR..."
+        rm -rf "$UPDATES_DIR"
+    fi
 
     # 4. Success message
     echo "✅ Installation complete!"
