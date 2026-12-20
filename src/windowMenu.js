@@ -213,6 +213,10 @@ export class DejaWindowMenu {
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         const submenu = new PopupMenu.PopupSubMenuMenuItem('Deja Window');
+        // Native WindowMenu items go through WindowMenu.addAction(), which sets
+        // Ornament.NONE to reserve the checkmark column; match that so our label
+        // aligns vertically with "Take Screenshot", "Always on Top", etc.
+        submenu.setOrnament(PopupMenu.Ornament.NONE);
         menu.addMenuItem(submenu);
 
         // 'restoreOpen' is the only piece of menu state that isn't backed by
